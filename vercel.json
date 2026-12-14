@@ -1,7 +1,1 @@
-
-{
-      "path": "/api/cron/sequences",
-      "schedule": "* * * * *"
-    }
-  ]
-}
+{}
