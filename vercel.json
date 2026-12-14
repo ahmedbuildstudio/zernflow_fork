@@ -1,9 +1,4 @@
-{
-  "crons": [
-    {
-      "path": "/api/cron/jobs",
-      "schedule": "* * * * *"
-    },
+
 {
       "path": "/api/cron/sequences",
       "schedule": "* * * * *"
