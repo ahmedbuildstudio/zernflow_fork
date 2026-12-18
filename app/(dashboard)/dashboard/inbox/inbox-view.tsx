@@ -13,6 +13,8 @@ import type { Database } from "@/lib/types/database";
 
 type Conversation = Database["public"]["Tables"]["conversations"]["Row"] & {
   contacts: Database["public"]["Tables"]["contacts"]["Row"] | null;
+  messages?: Array<{ created_at: string; direction: string }>;
+  lastIncomingAt?: string | null;
 };
 type Message = Database["public"]["Tables"]["messages"]["Row"];
 
@@ -47,16 +49,27 @@ export function InboxView({
 
   const refreshConversations = useCallback(async () => {
     setRefreshing(true);
+    setSyncError(null);
     try {
+      const syncRes = await fetch("/api/v1/channels/sync", { method: "POST", cache: "no-store" });
+      const syncData = await readJson(syncRes);
+      if (!syncRes.ok) throw new Error(syncData.error || "Zernio inbox refresh failed");
+      const channelFailures = syncData?.synced?.failed ?? [];
+      if (channelFailures.length) {
+        setSyncError(`${channelFailures.length} channel refresh${channelFailures.length === 1 ? "" : "es"} failed: ${channelFailures.map((f: any) => f.message).join("; ")}`);
+      }
       const supabase = createClient();
       const { data, error } = await supabase
         .from("conversations")
-        .select("*, contacts(*, contact_channels(*))")
+        .select("*, contacts(*, contact_channels(*)), messages(created_at, direction)")
         .eq("workspace_id", workspaceId)
         .order("last_message_at", { ascending: false, nullsFirst: false })
-        .limit(50);
+        .limit(1000);
       if (error) throw error;
-      const next = ((data || []) as Conversation[]).filter((c) => supportsDmAutomation(c.platform));
+      const next = ((data || []) as Conversation[]).map((c) => ({
+        ...c,
+        lastIncomingAt: c.messages?.filter((m) => m.direction === "inbound").sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0]?.created_at ?? null,
+      })).filter((c) => supportsDmAutomation(c.platform));
       setConversationItems(next);
       setSelected((current) => current ? next.find((c) => c.id === current.id) || null : null);
       setLastUpdated(new Date());

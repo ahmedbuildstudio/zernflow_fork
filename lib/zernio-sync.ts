@@ -219,13 +219,16 @@ export async function syncWorkspaceChannels(
       const scopedChannels = ((activeChannels ?? []) as any[]).filter(
         (c) => seenIds.has(c.late_account_id) && supportsDmAutomation(c.platform)
       );
-      const { imported } = await backfillInboxConversations({
+      const { imported, diagnostics } = await backfillInboxConversations({
         supabase,
         zernio: client.zernio,
         workspaceId,
         channels: scopedChannels,
       });
       conversationsImported += imported;
+      for (const diagnostic of diagnostics) {
+        if (diagnostic.error) console.error(`[zernio-sync] inbox channel=${diagnostic.channelId} error=${diagnostic.error}`);
+      }
     } catch (err) {
       console.error("[zernio-sync] inbox backfill failed for key", client.keyId, "status", (err as any)?.status ?? "unknown");
     }

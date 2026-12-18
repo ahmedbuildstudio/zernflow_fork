@@ -7,3 +7,11 @@ export function isInvalidZernioTokenError(error: unknown): boolean {
 export function zernioErrorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** Meta's 24-hour messaging window error is a client/domain error, not an upstream outage. */
+export function isMessagingWindowClosedError(error: unknown): boolean {
+  const value = error as any;
+  const text = zernioErrorText(error);
+  const serialized = (() => { try { return JSON.stringify(value); } catch { return ""; } })();
+  return /2534022|outside of allowed window|24.?hour.*window|allowed window/i.test(`${text} ${serialized}`);
+}

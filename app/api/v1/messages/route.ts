@@ -4,7 +4,7 @@ import { getZernioClientForChannel } from "@/lib/zernio-keys";
 import { zernioErrorDiagnostics } from "@/lib/zernio-client";
 import { messagePreview } from "@/lib/message-preview";
 import { supportsDmAutomation } from "@/lib/platforms";
-import { isInvalidZernioTokenError, zernioErrorText } from "@/lib/zernio-health";
+import { isInvalidZernioTokenError, isMessagingWindowClosedError, zernioErrorText } from "@/lib/zernio-health";
 
 function friendlyZernioError(error: unknown): string {
   const message = zernioErrorText(error);
@@ -183,6 +183,12 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("[message] raw Zernio send response:", JSON.stringify(zernioErrorDiagnostics(error)));
     const reason = friendlyZernioError(error);
+    if (isMessagingWindowClosedError(error)) {
+      return NextResponse.json(
+        { error: "The 24-hour reply window has closed. You can reply again after this person messages you.", code: "MESSAGING_WINDOW_CLOSED" },
+        { status: 422 }
+      );
+    }
     if (isInvalidZernioTokenError(error)) {
       const admin = await createServiceClient();
       await admin.from("channels").update({ needs_reconnect: true, reconnect_reason: reason, is_active: false }).eq("id", conversation.channel_id);

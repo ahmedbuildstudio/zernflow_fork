@@ -12,8 +12,8 @@ import type { Zernio } from "./zernio-client";
 import { messagePreview } from "@/lib/message-preview";
 import { supportsDmAutomation } from "@/lib/platforms";
 
-/** Cap per channel: 4 pages x 50 conversations. */
-const MAX_PAGES_PER_CHANNEL = 4;
+/** Safety ceiling; normal pagination stops at the provider's hasMore=false. */
+const MAX_PAGES_PER_CHANNEL = 100;
 const PAGE_SIZE = 50;
 
 export interface BackfillChannel {
@@ -132,20 +132,26 @@ export async function backfillInboxConversations({
   zernio: Zernio;
   workspaceId: string;
   channels: BackfillChannel[];
-}): Promise<{ imported: number }> {
+}): Promise<{ imported: number; diagnostics: Array<{ channelId: string; queried: number; stored: number; error?: string }> }> {
   let imported = 0;
+  const diagnostics: Array<{ channelId: string; queried: number; stored: number; error?: string }> = [];
 
   for (const channel of channels) {
     if (!supportsDmAutomation(channel.platform)) continue;
     try {
-      imported += await backfillChannel({ supabase, zernio, workspaceId, channel });
+      const result = await backfillChannel({ supabase, zernio, workspaceId, channel });
+      imported += result.stored;
+      diagnostics.push({ channelId: channel.id, queried: result.queried, stored: result.stored });
+      console.info(`[inbox-sync] refresh channel=${channel.id} queried=${result.queried} stored=${result.stored}`);
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      diagnostics.push({ channelId: channel.id, queried: 0, stored: 0, error: message });
       console.error(
-        `[inbox-sync] backfill failed for channel ${channel.id} (${channel.platform}):`, (err instanceof Error ? (err as Error).message : String(err)));
+        `[inbox-sync] refresh channel=${channel.id} queried=0 stored=0 error=${message}`);
     }
   }
 
-  return { imported };
+  return { imported, diagnostics };
 }
 
 async function backfillChannel({
@@ -158,7 +164,7 @@ async function backfillChannel({
   zernio: Zernio;
   workspaceId: string;
   channel: BackfillChannel;
-}): Promise<number> {
+}): Promise<{ queried: number; stored: number }> {
   const { data: existingRows } = await supabase
     .from("conversations")
     .select("late_conversation_id")
@@ -171,6 +177,7 @@ async function backfillChannel({
   );
 
   let imported = 0;
+  let queried = 0;
   let cursor: string | undefined;
   const seenParticipants = new Set<string>();
 
@@ -185,6 +192,7 @@ async function backfillChannel({
     });
 
     const conversations = (res.data?.data ?? []) as ZernioInboxConversation[];
+    queried += conversations.length;
 
     for (const conv of conversations) {
       if (!conv.id || !conv.participantId) continue;
@@ -205,7 +213,7 @@ async function backfillChannel({
     cursor = pagination.nextCursor;
   }
 
-  return imported;
+  return { queried, stored: imported };
 }
 
 async function importConversation({

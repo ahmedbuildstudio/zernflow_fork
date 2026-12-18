@@ -11,6 +11,7 @@ import type { Database, ConversationStatus } from "@/lib/types/database";
 type Message = Database["public"]["Tables"]["messages"]["Row"];
 type Conversation = Database["public"]["Tables"]["conversations"]["Row"] & {
   contacts: Database["public"]["Tables"]["contacts"]["Row"] | null;
+  lastIncomingAt?: string | null;
 };
 
 function formatMessageTime(dateStr: string): string {
@@ -129,6 +130,9 @@ export function MessageThread({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastIncomingAt = conversation?.lastIncomingAt ? Date.parse(conversation.lastIncomingAt) : null;
+  const replyWindowOpen = lastIncomingAt !== null && Date.now() - lastIncomingAt < 24 * 60 * 60 * 1000;
+  const replyWindowUnknown = lastIncomingAt === null;
 
   const updateConversationStatus = useCallback(async (status: ConversationStatus) => {
     if (!conversation || statusUpdating) return;
@@ -204,7 +208,7 @@ export function MessageThread({
   }, [conversation?.id]);
 
   async function handleSend() {
-    if (!input.trim() || !conversation || sending) return;
+    if (!input.trim() || !conversation || sending || (!replyWindowUnknown && !replyWindowOpen)) return;
 
     const text = input.trim();
     setInput("");
@@ -243,6 +247,9 @@ export function MessageThread({
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
+        if (errorData.code === "MESSAGING_WINDOW_CLOSED") {
+          throw new Error("The 24-hour reply window has closed. You can reply again after this person messages you.");
+        }
         throw new Error(errorData.error || `Send failed (${res.status})`);
       }
 
@@ -391,6 +398,11 @@ export function MessageThread({
 
       {/* Composer */}
       <div className="border-t border-border p-4">
+        {!replyWindowUnknown && !replyWindowOpen ? (
+          <p className="mx-auto max-w-2xl rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">The 24-hour reply window has closed. You can reply again after this person messages you.</p>
+        ) : (
+        <>
+        {replyWindowOpen && lastIncomingAt && <p className="mb-2 text-[11px] text-muted-foreground">Reply window open until {new Date(lastIncomingAt + 24 * 60 * 60 * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>}
         {sendError && <p className="mb-2 text-xs text-destructive">{sendError}</p>}
         <div className="mx-auto flex max-w-2xl items-end gap-2">
           <div className="flex-1">
@@ -427,6 +439,8 @@ export function MessageThread({
             <Send className="h-4 w-4" />
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );
