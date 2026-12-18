@@ -354,7 +354,7 @@ async function executeNode(
   context: FlowExecutionContext,
   sessionId: string
 ): Promise<string | void> {
-  switch (node.type) {
+  switch (node.type as string) {
     case "sendMessage":
       return executeSendMessage(supabase, node.data as SendMessageNodeData, context);
     case "condition":
@@ -392,6 +392,19 @@ async function executeNode(
       return "pause";
     case "enrollSequence":
       return executeEnrollSequence(supabase, node.data as EnrollSequenceNodeData, context);
+    case "action": {
+      const action = node.data as Record<string, unknown>;
+      if (action.actionType === "addTag" || action.actionType === "removeTag") {
+        return executeTag(supabase, {
+          action: action.actionType === "addTag" ? "add" : "remove",
+          tagName: String(action.tagName || ""),
+        }, context);
+      }
+      if (action.actionType === "humanTakeover") {
+        return executeHumanTakeover(supabase, context, sessionId);
+      }
+      return;
+    }
     default:
       return;
   }
