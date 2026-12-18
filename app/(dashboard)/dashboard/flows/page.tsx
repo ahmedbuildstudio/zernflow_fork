@@ -5,6 +5,7 @@ import { CreateFlowButton } from "@/components/create-flow-button";
 import { supportsDmAutomation } from "@/lib/platforms";
 import { ImportFlowButton, ExportFlowButton, DeleteFlowButton } from "@/components/flow-actions";
 import type { FlowStatus } from "@/lib/types/database";
+import { ChannelReconnectBanner } from "@/components/channel-reconnect-banner";
 
 const statusConfig: Record<FlowStatus, { label: string; classes: string }> = {
   draft: {
@@ -56,6 +57,7 @@ export default async function FlowsPage() {
 
   return (
     <div className="flex h-full flex-col">
+      <ChannelReconnectBanner />
       <div className="border-b border-border px-8 py-6">
         <div className="flex items-center justify-between">
           <div>

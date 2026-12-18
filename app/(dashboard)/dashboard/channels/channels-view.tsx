@@ -409,6 +409,11 @@ export function ChannelsView({
                             Publishing only, no DM automation
                           </span>
                         )}
+                        {channel.needs_reconnect && (
+                          <span className="mt-1 inline-flex rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400">
+                            Needs reconnect: {channel.reconnect_reason || "connection expired"}
+                          </span>
+                        )}
                       </div>
                     </div>
 

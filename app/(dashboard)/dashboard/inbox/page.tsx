@@ -1,6 +1,7 @@
 import { getWorkspace } from "@/lib/workspace";
 import { supportsDmAutomation } from "@/lib/platforms";
 import { InboxView } from "./inbox-view";
+import { ChannelReconnectBanner } from "@/components/channel-reconnect-banner";
 
 export default async function InboxPage() {
   const { workspace, supabase } = await getWorkspace();
@@ -17,9 +18,9 @@ export default async function InboxPage() {
   );
 
   return (
-    <InboxView
+    <><ChannelReconnectBanner /><InboxView
       conversations={dmConversations}
       workspaceId={workspace.id}
-    />
+    /></>
   );
 }

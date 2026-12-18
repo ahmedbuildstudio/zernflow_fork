@@ -601,11 +601,15 @@ async function processJob(
           b_id: payload.broadcastId,
         });
       } catch (err) {
+        const failureMessage = err instanceof Error ? err.message : String(err);
+        if (/meta no longer accepts|access token|reconnect|token.*expired|token.*revoked/i.test(failureMessage)) {
+          await supabase.from("channels").update({ needs_reconnect: true, reconnect_reason: "Your social connection has expired. Reconnect it in Channels.", is_active: false }).eq("id", recipient.channel_id);
+        }
         await supabase
           .from("broadcast_recipients")
           .update({
             status: "failed",
-            error_message: err instanceof Error ? err.message : String(err),
+            error_message: failureMessage,
           })
           .eq("id", payload.recipientId);
 

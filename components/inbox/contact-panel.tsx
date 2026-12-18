@@ -53,12 +53,14 @@ export function ContactPanel({
 }) {
   const [loadedDetails, setDetails] = useState<ContactDetails | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!contactId) return;
 
     async function loadContact() {
       setLoading(true);
+      setLoadError(null);
       const supabase = createClient();
 
       const [contactRes, tagsRes, fieldsRes, channelsRes] = await Promise.all([
@@ -67,27 +69,30 @@ export function ContactPanel({
           .from("contact_tags")
           .select("tag_id, tags(*)")
           .eq("contact_id", contactId!),
-        supabase
-          .from("contact_custom_fields")
-          .select("*, custom_field_definitions(*)")
-          .eq("contact_id", contactId!),
+        supabase.from("contact_custom_fields").select("field_id, value").eq("contact_id", contactId!),
         supabase
           .from("contact_channels")
           .select("platform_username, channels(platform)")
           .eq("contact_id", contactId!),
       ]);
 
+      if (contactRes.error || tagsRes.error || fieldsRes.error || channelsRes.error) {
+        const error = contactRes.error || tagsRes.error || fieldsRes.error || channelsRes.error;
+        setLoadError(error?.message || "Some contact details could not be loaded.");
+      }
       if (contactRes.data) {
         const tags = (tagsRes.data ?? [])
           .map((ct) => ct.tags)
           .filter(Boolean) as TagRow[];
 
+        const fieldIds = (fieldsRes.data ?? []).map((cf) => cf.field_id);
+        const definitionsRes = fieldIds.length
+          ? await supabase.from("custom_field_definitions").select("*").in("id", fieldIds)
+          : { data: [], error: null };
+        const definitions = new Map((definitionsRes.data ?? []).map((d) => [d.id, d]));
         const customFields = (fieldsRes.data ?? [])
-          .map((cf) => ({
-            definition: cf.custom_field_definitions as unknown as CustomFieldDef,
-            value: cf.value,
-          }))
-          .filter((cf) => cf.definition);
+          .map((cf) => ({ definition: definitions.get(cf.field_id) as CustomFieldDef | undefined, value: cf.value }))
+          .filter((cf): cf is { definition: CustomFieldDef; value: string } => !!cf.definition);
 
         const channels = (channelsRes.data ?? []).map((cc) => ({
           platform: (cc.channels as unknown as { platform: Platform }).platform,
@@ -284,8 +289,8 @@ export function ContactPanel({
           </div>
         </div>
       ) : (
-        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-          Contact not found
+        <div className="flex flex-1 items-center justify-center px-5 text-center text-sm text-muted-foreground">
+          {loadError || "Contact not found"}
         </div>
       )}
     </div>

@@ -207,6 +207,8 @@ export interface Database {
           webhook_id: string | null;
           webhook_secret: string | null;
           is_active: boolean;
+          needs_reconnect: boolean;
+          reconnect_reason: string | null;
           last_comment_cursor: string | null;
           comment_rules: Json | null;
           created_at: string;
@@ -224,6 +226,8 @@ export interface Database {
           webhook_id?: string | null;
           webhook_secret?: string | null;
           is_active?: boolean;
+          needs_reconnect?: boolean;
+          reconnect_reason?: string | null;
           last_comment_cursor?: string | null;
           comment_rules?: Json | null;
           created_at?: string;
@@ -239,6 +243,8 @@ export interface Database {
           webhook_id?: string | null;
           webhook_secret?: string | null;
           is_active?: boolean;
+          needs_reconnect?: boolean;
+          reconnect_reason?: string | null;
           last_comment_cursor?: string | null;
           comment_rules?: Json | null;
           updated_at?: string;

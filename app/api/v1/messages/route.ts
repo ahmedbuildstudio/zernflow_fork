@@ -4,6 +4,14 @@ import { getZernioClientForChannel } from "@/lib/zernio-keys";
 import { messagePreview } from "@/lib/message-preview";
 import { supportsDmAutomation } from "@/lib/platforms";
 
+function friendlyZernioError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/meta no longer accepts|access token|reconnect|token.*expired|token.*revoked/i.test(message)) {
+    return "Your social connection has expired. Please reconnect the account in Channels, then retry.";
+  }
+  return message || "Zernio could not send the message.";
+}
+
 /**
  * GET /api/v1/messages?conversationId=...
  *
@@ -170,10 +178,15 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Failed to send message via Zernio API:", (error instanceof Error ? (error as Error).message : String(error)));
+    const reason = friendlyZernioError(error);
+    if (/reconnect/i.test(reason)) {
+      const admin = await createServiceClient();
+      await admin.from("channels").update({ needs_reconnect: true, reconnect_reason: reason, is_active: false }).eq("id", conversation.channel_id);
+    }
+    console.error("[message] send failed:", reason);
     return NextResponse.json(
-      { error: `Failed to send message: ${error}` },
-      { status: 500 }
+      { error: reason, code: /reconnect/i.test(reason) ? "CHANNEL_RECONNECT_REQUIRED" : "ZERNIO_SEND_FAILED" },
+      { status: /reconnect/i.test(reason) ? 409 : 502 }
     );
   }
 }

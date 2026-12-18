@@ -388,13 +388,16 @@ function BroadcastDetail({
     setSuccess(null);
 
     try {
-      const res = await fetch(`/api/v1/broadcasts/${broadcast.id}/send`, {
+      const res = await Promise.race([
+        fetch(`/api/v1/broadcasts/${broadcast.id}/send`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messageContent: { text: messageText.trim() },
         }),
-      });
+        }),
+        new Promise<Response>((_, reject) => setTimeout(() => reject(new Error("Broadcast sending timed out. Please check the channel connection and try again.")), 15000)),
+      ]);
 
       const text = await res.text();
       let data: any = {};
