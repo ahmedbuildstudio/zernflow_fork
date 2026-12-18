@@ -48,7 +48,7 @@ export function InboxView({
       const supabase = createClient();
       const { data, error } = await supabase
         .from("conversations")
-        .select("*, contacts(*)")
+        .select("*, contacts(*, contact_channels(*))")
         .eq("workspace_id", workspaceId)
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(50);

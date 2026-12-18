@@ -8,7 +8,9 @@ import { PlatformIcon } from "@/components/platform-icon";
 import type { Database, Platform, ConversationStatus } from "@/lib/types/database";
 
 type Conversation = Database["public"]["Tables"]["conversations"]["Row"] & {
-  contacts: Database["public"]["Tables"]["contacts"]["Row"] | null;
+  contacts: (Database["public"]["Tables"]["contacts"]["Row"] & {
+    contact_channels?: Array<{ platform_username: string | null }>;
+  }) | null;
 };
 
 function formatTime(dateStr: string | null): string {
@@ -196,7 +198,7 @@ export function ConversationList({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between">
                   <p className="truncate text-sm font-medium">
-                    {conversation.contacts?.display_name ?? "Unknown"}
+                    {conversation.contacts?.display_name || conversation.contacts?.contact_channels?.[0]?.platform_username || conversation.contacts?.id || "Unknown"}
                   </p>
                   <span
                     suppressHydrationWarning
@@ -207,7 +209,7 @@ export function ConversationList({
                 </div>
                 <div className="flex items-center justify-between">
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {conversation.last_message_preview ?? "No messages yet"}
+                    {conversation.contacts?.contact_channels?.[0]?.platform_username ? `@${conversation.contacts.contact_channels[0].platform_username} · ` : ""}{conversation.last_message_preview ?? "No messages yet"}
                   </p>
                   {conversation.unread_count > 0 && (
                     <span className="ml-2 flex h-5 min-w-5 flex-shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">

@@ -70,6 +70,11 @@ export async function upsertContactForSender({
     .single();
 
   if (existingContactChannel) {
+    const contactPatch: Record<string, string> = {};
+    if (senderName && senderName !== senderId) contactPatch.display_name = senderName;
+    if (senderPicture) contactPatch.avatar_url = senderPicture;
+    if (Object.keys(contactPatch).length) await supabase.from("contacts").update(contactPatch).eq("id", existingContactChannel.contact_id);
+    await supabase.from("contact_channels").update({ platform_username: senderUsername ?? null }).eq("channel_id", channel.id).eq("platform_sender_id", senderId);
     if (stampExisting) {
       await supabase
         .from("contacts")
@@ -83,7 +88,7 @@ export async function upsertContactForSender({
     .from("contacts")
     .insert({
       workspace_id: channel.workspace_id,
-      display_name: senderName,
+    display_name: senderName || senderUsername || senderId,
       avatar_url: senderPicture,
       last_interaction_at: interactionAt,
     })

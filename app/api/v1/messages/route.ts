@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { createZernioClient } from "@/lib/zernio-client";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getZernioClientForChannel } from "@/lib/zernio-keys";
 import { messagePreview } from "@/lib/message-preview";
 import { supportsDmAutomation } from "@/lib/platforms";
@@ -25,22 +24,12 @@ export async function GET(request: NextRequest) {
   // Look up the Zernio conversation ID and workspace API key
   const { data: conversation } = await supabase
     .from("conversations")
-    .select("late_conversation_id, workspace_id, channels(late_account_id, platform)")
+    .select("late_conversation_id, workspace_id, channel_id, channels(late_account_id, platform)")
     .eq("id", conversationId)
     .single();
 
   if (!conversation?.late_conversation_id) {
     return NextResponse.json({ error: "Conversation not found or missing Zernio ID" }, { status: 404 });
-  }
-
-  const { data: workspace } = await supabase
-    .from("workspaces")
-    .select("late_api_key_encrypted")
-    .eq("id", conversation.workspace_id)
-    .single();
-
-  if (!workspace?.late_api_key_encrypted) {
-    return NextResponse.json({ error: "API key not configured" }, { status: 400 });
   }
 
   const channel = conversation.channels as { late_account_id: string; platform: string } | null;
@@ -50,7 +39,9 @@ export async function GET(request: NextRequest) {
 
   // Fetch messages from Zernio API
   try {
-    const zernio = createZernioClient(workspace.late_api_key_encrypted);
+    const zctx = await getZernioClientForChannel(conversation.workspace_id, conversation.channel_id);
+    if (!zctx) return NextResponse.json({ error: "Zernio key is unavailable for this channel" }, { status: 400 });
+    const zernio = zctx.zernio;
     const res = await zernio.messages.getInboxConversationMessages({
       path: { conversationId: conversation.late_conversation_id },
       query: { accountId: channel.late_account_id },
@@ -135,25 +126,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "DM-capable channel not found or missing Zernio account ID" }, { status: 404 });
   }
 
-  const { data: workspace } = await supabase
-    .from("workspaces")
-    .select("late_api_key_encrypted")
-    .eq("id", conversation.workspace_id)
-    .single();
-
-  if (!workspace?.late_api_key_encrypted) {
-    return NextResponse.json({ error: "API key not configured" }, { status: 400 });
-  }
-
-  // Send via Zernio SDK — Zernio stores the message, no local insert needed
+  // Send via the key owned by this channel, then mirror the sent message.
   try {
-    const zernio = createZernioClient(workspace.late_api_key_encrypted);
+    const zctx = await getZernioClientForChannel(conversation.workspace_id, conversation.channel_id);
+    if (!zctx) return NextResponse.json({ error: "Zernio key is unavailable for this channel" }, { status: 400 });
+    const zernio = zctx.zernio;
     const res = await zernio.messages.sendInboxMessage({
       path: { conversationId: conversation.late_conversation_id },
       body: { accountId: channel.late_account_id, message: text },
     });
 
     const messageId = (res.data as any)?.data?.messageId ?? null;
+    const admin = await createServiceClient();
+    await admin.from("messages").insert({ conversation_id: conversationId, direction: "outbound", text, platform_message_id: messageId, sent_by_user_id: user.id, status: "sent" });
 
     // Update conversation's last message info (ZernFlow-specific metadata)
     await supabase
