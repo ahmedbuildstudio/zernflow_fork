@@ -42,6 +42,16 @@ export class ZernioApiError extends Error {
   }
 }
 
+/** Safe provider diagnostics for server logs; never includes API credentials. */
+export function zernioErrorDiagnostics(err: unknown): { status: number | null; code: string | null; message: string | null } {
+  const anyErr = err as any;
+  const response = anyErr?.response ?? anyErr?.cause?.response;
+  const status = typeof anyErr?.status === "number" ? anyErr.status : typeof anyErr?.statusCode === "number" ? anyErr.statusCode : typeof response?.status === "number" ? response.status : null;
+  const code = typeof anyErr?.code === "string" ? anyErr.code : typeof anyErr?.error?.code === "string" ? anyErr.error.code : null;
+  const message = typeof anyErr?.message === "string" ? anyErr.message : typeof anyErr?.error?.message === "string" ? anyErr.error.message : null;
+  return { status, code, message: message ? message.replace(/(?:Bearer\s+|sk_[A-Za-z0-9_-]+|key_[A-Za-z0-9_-]+|ghp_[A-Za-z0-9_-]+)/gi, "[REDACTED]").slice(0, 500) : null };
+}
+
 export function normalizeZernioError(err: unknown): ZernioApiError {
   if (err instanceof ZernioApiError) return err;
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getZernioClientForChannel } from "@/lib/zernio-keys";
+import { zernioErrorDiagnostics } from "@/lib/zernio-client";
 import { messagePreview } from "@/lib/message-preview";
 import { supportsDmAutomation } from "@/lib/platforms";
 import { isInvalidZernioTokenError, zernioErrorText } from "@/lib/zernio-health";
@@ -180,6 +181,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    console.error("[message] raw Zernio send response:", JSON.stringify(zernioErrorDiagnostics(error)));
     const reason = friendlyZernioError(error);
     if (isInvalidZernioTokenError(error)) {
       const admin = await createServiceClient();
