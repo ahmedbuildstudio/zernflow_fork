@@ -276,8 +276,15 @@ async function traverseNodes(
   nodes: FlowNode[],
   edges: FlowEdge[],
   context: FlowExecutionContext,
-  depth: number = 0
+  depth: number = 0,
+  visited: Set<string> = new Set()
 ) {
+  if (visited.has(node.id)) {
+    console.warn(`[flow] cycle detected flow=${context.flowId} node=${node.id}; ending run`);
+    await completeSession(supabase, sessionId);
+    return;
+  }
+  visited.add(node.id);
   if (depth >= MAX_TRAVERSAL_DEPTH) {
     console.error(`Flow traversal exceeded max depth (${MAX_TRAVERSAL_DEPTH}), stopping. Flow: ${context.flowId}`);
     await completeSession(supabase, sessionId);
@@ -338,7 +345,7 @@ async function traverseNodes(
   }
 
   // Continue to next node
-  await traverseNodes(supabase, sessionId, nextNode, nodes, edges, context, depth + 1);
+  await traverseNodes(supabase, sessionId, nextNode, nodes, edges, context, depth + 1, visited);
 }
 
 async function executeNode(
@@ -618,13 +625,14 @@ async function executeCondition(
       fieldValue = context.platform;
     } else if (condition.field === "is_subscribed") {
       fieldValue = String(contact.is_subscribed);
-    } else if (condition.field.startsWith("tag:")) {
-      const tagName = condition.field.replace("tag:", "");
+    } else if (condition.field === "tag" || condition.field.startsWith("tag:")) {
+      const tagName = condition.field === "tag" ? condition.value : condition.field.replace("tag:", "");
       const hasTags = Array.isArray(contact.contact_tags);
       const hasTag = hasTags && (contact.contact_tags as Array<{ tags: { name: string } | null }>).some(
         (ct) => ct.tags?.name === tagName
       );
       fieldValue = String(hasTag);
+      if (condition.field === "tag") return condition.operator === "equals" ? hasTag === true : evaluateCondition(fieldValue, condition.operator, condition.value);
     } else if (condition.field.startsWith("variable:")) {
       const varName = condition.field.replace("variable:", "");
       fieldValue = context.variables?.[varName];
@@ -686,7 +694,11 @@ async function executeDelay(
     days: 24 * 60 * 60 * 1000,
   };
 
-  const delayMs = data.duration * (multipliers[data.unit] || 1000);
+  const delayData = data as DelayNodeData & { randomize?: boolean; minDuration?: number; maxDuration?: number; min?: number; max?: number };
+  const min = Number(delayData.minDuration ?? delayData.min ?? delayData.duration ?? 0);
+  const max = Number(delayData.maxDuration ?? delayData.max ?? min);
+  const duration = delayData.randomize && max > min ? min + Math.random() * (max - min) : min;
+  const delayMs = duration * (multipliers[data.unit] || 1000);
   const runAt = new Date(Date.now() + delayMs).toISOString();
 
   // Schedule a job to resume the flow

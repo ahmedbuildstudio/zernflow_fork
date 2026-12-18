@@ -183,6 +183,10 @@ export async function executeAiResponse(
     context.variables = { ...(context.variables ?? {}), ai_response: text };
 
     if (data.sendDirectly !== false) {
+      if (text.includes("[BOOKING LINK]")) {
+        console.error(`[flow] AI response blocked flow=${context.flowId}: system prompt still contains [BOOKING LINK] placeholder`);
+        return cancelRun(supabase, sessionId);
+      }
       // Send via Zernio REST API (same pattern as executeSendMessage)
       const response = await zernio.messages.sendInboxMessage({
         path: { conversationId: lateConversationId },

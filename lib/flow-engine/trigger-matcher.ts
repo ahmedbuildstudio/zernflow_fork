@@ -45,6 +45,7 @@ export async function matchTrigger(
     return null;
   }
 
+  console.info(`[flow-trigger] matcher ran workspace=${workspaceId} channel=${channelId} candidates=${triggers.length} text=${message.text ? "present" : "empty"}`);
   // Priority order: postback > quick_reply > keyword > welcome > default
   // 1. Check postback triggers
   if (message.postbackPayload) {
@@ -71,23 +72,25 @@ export async function matchTrigger(
   if (message.text) {
     const text = message.text.toLowerCase().trim();
 
-    for (const trigger of triggers.filter((t) => t.type === "keyword")) {
+    for (const trigger of triggers.filter((t) => t.type === "keyword" || (t.type === "comment_keyword" && (t.config as { alsoMatchInDms?: boolean })?.alsoMatchInDms === true))) {
       const config = trigger.config as {
         keywords?: Array<string | { value: string; matchType?: "exact" | "contains" | "startsWith" }>;
         matchType?: "exact" | "contains" | "startsWith";
       };
 
-      if (!config.keywords) continue;
+      if (!config.keywords) { console.info(`[flow-trigger] trigger=${trigger.id} type=${trigger.type} result=no-keywords`); continue; }
 
       for (const kw of config.keywords) {
         // Support both formats: plain string or { value, matchType } object
-        const keyword = (typeof kw === "string" ? kw : kw.value).toLowerCase();
+        const keyword = (typeof kw === "string" ? kw : kw.value).toLowerCase().trim();
+        const normalizedText = text.replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
+        const normalizedKeyword = keyword.replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
         const matchType =
           (typeof kw === "object" && kw.matchType) || config.matchType || "contains";
 
-        if (matchType === "exact" && text === keyword) { console.info(`[flow-trigger] keyword matched trigger=${trigger.id}`); return trigger; }
-        if (matchType === "contains" && text.includes(keyword)) { console.info(`[flow-trigger] keyword matched trigger=${trigger.id}`); return trigger; }
-        if (matchType === "startsWith" && text.startsWith(keyword)) { console.info(`[flow-trigger] keyword matched trigger=${trigger.id}`); return trigger; }
+        const matched = matchType === "exact" ? normalizedText === normalizedKeyword : matchType === "startsWith" ? normalizedText.startsWith(normalizedKeyword) : normalizedText.includes(normalizedKeyword);
+        console.info(`[flow-trigger] trigger=${trigger.id} type=${trigger.type} keyword=${normalizedKeyword} matchType=${matchType} matched=${matched}`);
+        if (matched) { console.info(`[flow-trigger] keyword matched trigger=${trigger.id}`); return trigger; }
       }
     }
   }
@@ -105,7 +108,7 @@ export async function matchTrigger(
 
   if (firstMessage) {
     const welcomeTrigger = triggers.find((t) => t.type === "welcome");
-    if (welcomeTrigger) return welcomeTrigger;
+    if (welcomeTrigger) { console.info(`[flow-trigger] welcome matched trigger=${welcomeTrigger.id} firstMessage=${!!firstMessage}`); return welcomeTrigger; }
   }
 
   // 5. Default trigger

@@ -81,6 +81,11 @@ export interface ConditionNodeData {
 export interface DelayNodeData {
   duration: number;
   unit: "seconds" | "minutes" | "hours" | "days";
+  randomize?: boolean;
+  minDuration?: number;
+  maxDuration?: number;
+  min?: number;
+  max?: number;
 }
 
 export interface TagNodeData {
