@@ -100,8 +100,8 @@ export async function executeFlow(
     }
   }
 
-  // Create session
-  const { data: session } = await supabase
+  // Create session, except for protected dry runs.
+  const { data: session } = context.dryRun ? { data: { id: "dry-run" } } : await supabase
     .from("flow_sessions")
     .insert({
       contact_id: context.contactId,
@@ -120,7 +120,7 @@ export async function executeFlow(
   console.info(`[flow] session created session=${session.id} flow=${context.flowId}`);
 
   // Track flow_started
-  await supabase.from("analytics_events").insert({
+  if (!context.dryRun) await supabase.from("analytics_events").insert({
     workspace_id: context.workspaceId,
     flow_id: context.flowId,
     contact_id: context.contactId,
@@ -139,6 +139,7 @@ export async function executeFlow(
   const startNode = nodes.find((n) => n.id === firstEdge.target);
   if (!startNode) return;
 
+  console.info(`[flow] traversal starting flow=${context.flowId} node=${startNode.id} dryRun=${!!context.dryRun}`);
   await traverseNodes(supabase, session.id, startNode, nodes, edges, context, 0);
 }
 
@@ -214,7 +215,7 @@ export async function resumeSession(
   }
 
   // Update session
-  await supabase
+  if (!context.dryRun) await supabase
     .from("flow_sessions")
     .update({ waiting_for_input: false, waiting_until: null })
     .eq("id", session.id);
@@ -291,13 +292,13 @@ async function traverseNodes(
     return;
   }
   // Update current node
-  await supabase
+  if (!context.dryRun) await supabase
     .from("flow_sessions")
     .update({ current_node_id: node.id })
     .eq("id", sessionId);
 
   // Track analytics
-  await supabase.from("analytics_events").insert({
+  if (!context.dryRun) await supabase.from("analytics_events").insert({
     workspace_id: context.workspaceId,
     flow_id: context.flowId,
     contact_id: context.contactId,
@@ -306,11 +307,13 @@ async function traverseNodes(
   });
 
   // Execute the node
+  if (context.dryRun) console.info(`[flow-dry-run] node start id=${node.id} type=${node.type}`);
   const result = await executeNode(supabase, node, context, sessionId);
+  if (context.dryRun) console.info(`[flow-dry-run] node result id=${node.id} result=${result || "continue"}`);
 
   // Persist variables written by output-producing nodes so they survive
   // pauses (resumeSession reloads them from the session row).
-  if (node.type === "aiResponse" || node.type === "httpRequest") {
+  if (!context.dryRun && (node.type === "aiResponse" || node.type === "httpRequest")) {
     await supabase
       .from("flow_sessions")
       .update({ variables: (context.variables ?? {}) as Json })
@@ -325,7 +328,8 @@ async function traverseNodes(
 
   if (result && typeof result === "string" && result.startsWith("handle:")) {
     // Condition/split nodes specify which handle to follow
-    const handle = result.replace("handle:", "");
+    const rawHandle = result.replace("handle:", "");
+    const handle = rawHandle === "true" ? "yes" : rawHandle === "false" ? "no" : rawHandle;
     nextEdge = edges.find(
       (e) => e.source === node.id && e.sourceHandle === handle
     );
@@ -442,7 +446,7 @@ async function sendFirstMessageAsPrivateReply(
       status: "sent",
     });
 
-    await supabase.from("analytics_events").insert({
+  if (!context.dryRun) await supabase.from("analytics_events").insert({
       workspace_id: context.workspaceId,
       flow_id: context.flowId,
       contact_id: context.contactId,
@@ -472,6 +476,11 @@ async function executeSendMessage(
   data: SendMessageNodeData,
   context: FlowExecutionContext
 ) {
+  if (context.dryRun) {
+    const text = data.messages.map((m) => interpolateVariables(m.text || "", context.variables || {})).join(" | ");
+    console.info(`[flow-dry-run] would send message flow=${context.flowId} text=${text.includes("[BOOKING LINK]") ? "blocked-placeholder" : "generated"}`);
+    return;
+  }
   // Resolve Zernio client for this channel (supports multiple keys)
   const zctx = await getZernioClientForChannel(context.workspaceId, context.channelId);
   let zernio = zctx?.zernio || null;
@@ -712,6 +721,10 @@ async function executeDelay(
   const max = Number(delayData.maxDuration ?? delayData.max ?? min);
   const duration = delayData.randomize && max > min ? min + Math.random() * (max - min) : min;
   const delayMs = duration * (multipliers[data.unit] || 1000);
+  if (context.dryRun) {
+    console.info(`[flow-dry-run] delay node=${nodeId} duration_ms=${Math.round(delayMs)} skipped_wait=true`);
+    return;
+  }
   const runAt = new Date(Date.now() + delayMs).toISOString();
 
   // Schedule a job to resume the flow

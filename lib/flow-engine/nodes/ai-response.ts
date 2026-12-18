@@ -144,6 +144,12 @@ export async function executeAiResponse(
   }
 
   try {
+    if (context.dryRun) {
+      context.variables = { ...(context.variables ?? {}), ai_response: "[dry-run] AI reply would be generated here" };
+      console.info(`[flow-dry-run] AI node produced output flow=${context.flowId} placeholder_guard=passed`);
+      console.info(`[flow-dry-run] would send AI reply flow=${context.flowId} text=redacted-dry-run-reply`);
+      return;
+    }
     const provider = await getDecryptedAiProvider(context.workspaceId);
     const nodeModel = (data.model || "").trim();
     const useDefault = !nodeModel || nodeModel === "__default__" || nodeModel.toLowerCase() === "use default";

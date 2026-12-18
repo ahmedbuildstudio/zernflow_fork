@@ -155,8 +155,13 @@ async function handleWebhook(request: NextRequest) {
     .order("updated_at", { ascending: false })
     .limit(20);
 
-  const channel = channels?.[0] || null;
-  console.info(`[webhook] channel candidates account=${account.id} count=${channels?.length || 0} selected=${channel?.id || "none"} lookupError=${channelError?.code || "none"}`);
+  const candidates = channels || [];
+  const { data: ownedFlows } = candidates.length
+    ? await supabase.from("flows").select("workspace_id,updated_at").eq("name", "Cold DM Reply Flow (imported)").eq("status", "published").in("workspace_id", candidates.map((c) => c.workspace_id)).order("updated_at", { ascending: false }).limit(20)
+    : { data: [] };
+  const flowWorkspaceIds = new Set((ownedFlows || []).map((f) => f.workspace_id));
+  const channel = candidates.find((c) => flowWorkspaceIds.has(c.workspace_id)) || candidates[0] || null;
+  console.info(`[webhook] channel candidates account=${account.id} count=${candidates.length} selected=${channel?.id || "none"} reason=${channel && flowWorkspaceIds.has(channel.workspace_id) ? "published_flow_owner" : "latest_active_fallback"} lookupError=${channelError?.code || "none"}`);
 
   console.info(`[webhook] channel lookup account=${account.id} found=${!!channel} platform=${channel?.platform || "none"}`);
 
@@ -355,7 +360,12 @@ async function handleCommentWebhook(
     .order("updated_at", { ascending: false })
     .limit(20);
 
-  const channel = channels?.[0] || null;
+  const candidates = channels || [];
+  const { data: ownedFlows } = candidates.length
+    ? await supabase.from("flows").select("workspace_id,updated_at").eq("name", "Cold DM Reply Flow (imported)").eq("status", "published").in("workspace_id", candidates.map((c) => c.workspace_id)).order("updated_at", { ascending: false }).limit(20)
+    : { data: [] };
+  const flowWorkspaceIds = new Set((ownedFlows || []).map((f) => f.workspace_id));
+  const channel = candidates.find((c) => flowWorkspaceIds.has(c.workspace_id)) || candidates[0] || null;
 
   if (!channel || !supportsDmAutomation(channel.platform)) {
     return NextResponse.json({ ok: true, skipped: true, reason: "channel_not_dm_capable" });

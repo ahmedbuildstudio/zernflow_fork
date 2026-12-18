@@ -179,4 +179,5 @@ export interface FlowExecutionContext {
   };
   variables?: Record<string, string>;
   platform?: Platform;
+  dryRun?: boolean;
 }
