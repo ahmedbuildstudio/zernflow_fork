@@ -124,6 +124,7 @@ async function handleWebhook(request: NextRequest) {
   }
 
   const eventId = parsed.id || headerEventId;
+  console.info(`[webhook] received event=${parsed.event || "unknown"} id=${eventId || "none"}`);
 
   if (parsed.event === "comment.received") {
     return handleCommentWebhook(parsed as CommentWebhookPayload, body, signature, eventId);
@@ -153,6 +154,8 @@ async function handleWebhook(request: NextRequest) {
     .eq("is_active", true)
     .single();
 
+  console.info(`[webhook] channel lookup account=${account.id} found=${!!channel} platform=${channel?.platform || "none"}`);
+
   if (!channel || !supportsDmAutomation(channel.platform)) {
     return NextResponse.json({ ok: true, skipped: true, reason: "channel_not_dm_capable" });
   }
@@ -178,8 +181,10 @@ async function handleWebhook(request: NextRequest) {
   // (falls back to the legacy per-channel secret during transition).
   const secret = await resolveWebhookSecret(supabase, channel);
   if (secret && !verifyWebhookSignature(secret, body, signature)) {
+    console.warn(`[webhook] signature rejected account=${account.id}`);
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   }
+  console.info(`[webhook] signature accepted account=${account.id} configured=${!!secret}`);
 
   if (!(await claimWebhookEvent(supabase, eventId))) {
     return NextResponse.json({ ok: true, skipped: true, reason: "duplicate_event" });
@@ -190,6 +195,7 @@ async function handleWebhook(request: NextRequest) {
   // nodes) must never run before the 200 goes out.
   after(async () => {
     try {
+      console.info(`[webhook] processing message=${msg.id} workspace=${channel.workspace_id}`);
       await processMessageEvent(supabase, payload, channel);
     } catch (err) {
       console.error("Webhook message processing error:", (err instanceof Error ? (err as Error).message : String(err)));
@@ -233,6 +239,7 @@ async function processMessageEvent(
   }
 
   const contactId = contact.contactId;
+  console.info(`[webhook] contact upserted contact=${contactId} existed=${contact.existed}`);
 
   // ── Upsert conversation ──────────────────────────────────────────────────
 
@@ -261,6 +268,7 @@ async function processMessageEvent(
     console.error("Failed to upsert conversation for webhook message");
     return;
   }
+  console.info(`[webhook] conversation upserted conversation=${conversation.id} paused=${conversation.is_automation_paused}`);
 
   if (contact.existed) {
     await supabase
@@ -304,6 +312,7 @@ async function processMessageEvent(
         isFirstMessage: !contact.existed,
       });
       if (trigger) {
+        console.info(`[webhook] trigger matched trigger=${trigger.id} flow=${trigger.flow_id}`);
         try {
           await executeFlow(supabase, {
             triggerId: trigger.id,
@@ -319,7 +328,7 @@ async function processMessageEvent(
         } catch (err) {
           console.error("Flow execution error:", (err instanceof Error ? (err as Error).message : String(err)));
         }
-      }
+      } else console.info(`[webhook] no trigger matched workspace=${channel.workspace_id} channel=${channel.id}`);
     }
   }
 }

@@ -3,6 +3,8 @@ import { ContactsView } from "./contacts-view";
 
 export default async function ContactsPage() {
   const { workspace, supabase } = await getWorkspace();
+  const starterTags = ["Warm Lead", "Hot Lead", "Cold Lead", "Potential", "Follow Up", "Meeting Booked", "Not Interested"];
+  await supabase.from("tags").upsert(starterTags.map((name) => ({ workspace_id: workspace.id, name })), { onConflict: "workspace_id,name", ignoreDuplicates: true });
 
   const [contactsRes, tagsRes] = await Promise.all([
     supabase

@@ -396,7 +396,9 @@ function BroadcastDetail({
         }),
       });
 
-      const data = await res.json();
+      const text = await res.text();
+      let data: any = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { throw new Error(`Broadcast send failed (HTTP ${res.status}); server returned a non-JSON response.`); }
 
       if (!res.ok) {
         throw new Error(data.error || "Failed to send broadcast");

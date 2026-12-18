@@ -88,6 +88,7 @@ export async function ensureWebhookRegistered(
     await zernio.webhooks.createWebhookSettings({
       body: { name: WEBHOOK_NAME, url, secret: opts.secret, events: opts.events },
     });
+    console.info(`[webhook-register] created url=${url}`);
     return { action: "created" };
   }
 
@@ -101,9 +102,11 @@ export async function ensureWebhookRegistered(
     await zernio.webhooks.updateWebhookSettings({
       body: { _id: mine._id!, name: WEBHOOK_NAME, url, secret: opts.secret, events: opts.events },
     });
+    console.info(`[webhook-register] updated url=${url} events=${opts.events.join(",")}`);
     return { action: "updated" };
   }
 
+  console.info(`[webhook-register] unchanged url=${url}`);
   return { action: "unchanged" };
 }
 

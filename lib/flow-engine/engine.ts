@@ -62,7 +62,11 @@ export async function executeFlow(
     .eq("status", "published")
     .single();
 
-  if (!flow) return;
+  if (!flow) {
+    console.warn(`[flow] published flow not found flow=${context.flowId} workspace=${context.workspaceId}`);
+    return;
+  }
+  console.info(`[flow] starting flow=${context.flowId} trigger=${context.triggerId} contact=${context.contactId}`);
 
   const nodes = flow.nodes as unknown as FlowNode[];
   const edges = flow.edges as unknown as FlowEdge[];
@@ -74,7 +78,10 @@ export async function executeFlow(
     .eq("id", context.channelId)
     .single();
 
-  if (!channel || !supportsDmAutomation(channel.platform)) return;
+  if (!channel || !supportsDmAutomation(channel.platform)) {
+    console.warn(`[flow] stopped: channel unavailable or not DM-capable channel=${context.channelId}`);
+    return;
+  }
   context.platform = channel.platform as FlowExecutionContext["platform"];
   if (channel.late_account_id && !context.lateAccountId) {
     context.lateAccountId = channel.late_account_id;
@@ -106,7 +113,11 @@ export async function executeFlow(
     .select("id")
     .single();
 
-  if (!session) return;
+  if (!session) {
+    console.error(`[flow] stopped: could not create session flow=${context.flowId} contact=${context.contactId}`);
+    return;
+  }
+  console.info(`[flow] session created session=${session.id} flow=${context.flowId}`);
 
   // Track flow_started
   await supabase.from("analytics_events").insert({
@@ -535,10 +546,12 @@ async function executeSendMessage(
         body.replyMarkup = adapted.replyMarkup;
       }
 
+      console.info(`[flow] sending reply flow=${context.flowId} conversation=${lateConversationId}`);
       const response = await zernio.messages.sendInboxMessage({
         path: { conversationId: lateConversationId },
         body: body as Parameters<typeof zernio.messages.sendInboxMessage>[0]["body"],
       });
+      console.info(`[flow] reply sent flow=${context.flowId} message=${response.data?.data?.messageId || "unknown"}`);
 
       // Store outbound message
       await supabase.from("messages").insert({

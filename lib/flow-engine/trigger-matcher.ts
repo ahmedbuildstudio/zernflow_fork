@@ -40,7 +40,10 @@ export async function matchTrigger(
     .eq("flows.workspace_id", workspaceId)
     .order("priority", { ascending: false });
 
-  if (!triggers || triggers.length === 0) return null;
+  if (!triggers || triggers.length === 0) {
+    console.info(`[flow-trigger] no active published triggers workspace=${workspaceId} channel=${channelId}`);
+    return null;
+  }
 
   // Priority order: postback > quick_reply > keyword > welcome > default
   // 1. Check postback triggers
@@ -82,10 +85,9 @@ export async function matchTrigger(
         const matchType =
           (typeof kw === "object" && kw.matchType) || config.matchType || "contains";
 
-        if (matchType === "exact" && text === keyword) return trigger;
-        if (matchType === "contains" && text.includes(keyword)) return trigger;
-        if (matchType === "startsWith" && text.startsWith(keyword))
-          return trigger;
+        if (matchType === "exact" && text === keyword) { console.info(`[flow-trigger] keyword matched trigger=${trigger.id}`); return trigger; }
+        if (matchType === "contains" && text.includes(keyword)) { console.info(`[flow-trigger] keyword matched trigger=${trigger.id}`); return trigger; }
+        if (matchType === "startsWith" && text.startsWith(keyword)) { console.info(`[flow-trigger] keyword matched trigger=${trigger.id}`); return trigger; }
       }
     }
   }
@@ -108,5 +110,7 @@ export async function matchTrigger(
 
   // 5. Default trigger
   const defaultTrigger = triggers.find((t) => t.type === "default");
+  if (defaultTrigger) console.info(`[flow-trigger] default matched trigger=${defaultTrigger.id}`);
+  else console.info(`[flow-trigger] no trigger matched among published triggers workspace=${workspaceId}`);
   return defaultTrigger || null;
 }

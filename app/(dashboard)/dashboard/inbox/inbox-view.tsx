@@ -8,6 +8,7 @@ import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactPanel } from "@/components/inbox/contact-panel";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { supportsDmAutomation } from "@/lib/platforms";
 import type { Database } from "@/lib/types/database";
 
 type Conversation = Database["public"]["Tables"]["conversations"]["Row"] & {
@@ -37,6 +38,36 @@ export function InboxView({
   const [showContactPanel, setShowContactPanel] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [conversationItems, setConversationItems] = useState(conversations);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+
+  const refreshConversations = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("conversations")
+        .select("*, contacts(*)")
+        .eq("workspace_id", workspaceId)
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(50);
+      if (error) throw error;
+      const next = ((data || []) as Conversation[]).filter((c) => supportsDmAutomation(c.platform));
+      setConversationItems(next);
+      setSelected((current) => current ? next.find((c) => c.id === current.id) || null : null);
+      setLastUpdated(new Date());
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : "Failed to refresh inbox");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const timer = window.setInterval(refreshConversations, 20000);
+    return () => window.clearInterval(timer);
+  }, [refreshConversations]);
 
   // Imports conversations that already exist in Zernio (e.g. from before the
   // webhook was registered), then refreshes the server-rendered list.
@@ -104,11 +135,22 @@ export function InboxView({
   }, [selected?.id]);
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-3">
+        <div>
+          <h1 className="text-lg font-semibold">Inbox</h1>
+          <p className="text-xs text-muted-foreground">Last updated {lastUpdated.toLocaleTimeString()}</p>
+        </div>
+        <button onClick={refreshConversations} disabled={refreshing} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-accent disabled:opacity-50">
+          <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+          {refreshing ? "Refreshing..." : "Refresh"}
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1">
       {/* Left panel: Conversation list */}
       <div className="w-80 flex-shrink-0">
         <ConversationList
-          conversations={conversations}
+          conversations={conversationItems}
           workspaceId={workspaceId}
           selectedId={selected?.id ?? null}
           onSelect={handleSelect}
@@ -131,7 +173,7 @@ export function InboxView({
           </div>
         )}
         <div className="min-h-0 flex-1">
-          {conversations.length === 0 ? (
+          {conversationItems.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center px-6 text-center">
               <MessageSquare className="h-10 w-10 text-muted-foreground/40" />
               <p className="mt-3 text-sm font-medium text-muted-foreground">
@@ -174,6 +216,7 @@ export function InboxView({
           onClose={() => setShowContactPanel(false)}
         />
       )}
+      </div>
     </div>
   );
 }
