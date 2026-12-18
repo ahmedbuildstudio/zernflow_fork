@@ -85,15 +85,15 @@ export function DeleteFlowButton({
       });
 
       if (!res.ok) {
-        console.error("Failed to delete flow");
-        alert("Failed to delete flow. Please try again.");
+        const body = await res.json().catch(() => ({}));
+        alert(body.error || `Failed to delete flow (HTTP ${res.status})`);
         return;
       }
 
       router.refresh();
     } catch (err) {
       console.error("Failed to delete flow:", err);
-      alert("Failed to delete flow. Please try again.");
+      alert(err instanceof Error ? err.message : "Failed to delete flow");
     } finally {
       setDeleting(false);
     }

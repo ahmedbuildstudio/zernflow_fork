@@ -7,9 +7,12 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 
 const env = {};
-for (const line of fs.readFileSync(".env", "utf8").replace(/^\uFEFF/, "").split(/\r?\n/)) {
-  const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-  if (m) env[m[1]] = m[2].replace(/^"(.*)"$/, "$1");
+for (const file of [".env", ".env.local"]) {
+  if (!fs.existsSync(file)) continue;
+  for (const line of fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m) env[m[1]] = m[2].replace(/^"(.*)"$/, "$1");
+  }
 }
 
 const url = env.NEXT_PUBLIC_SUPABASE_URL;

@@ -283,7 +283,8 @@ export function SettingsView({ workspace }: { workspace: WorkspaceSettings }) {
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium">{k.label || "Untitled key"}</span>
                         <span className="font-mono text-xs text-muted-foreground">{k.masked || (k.last4 ? `****${k.last4}` : "")}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] ${k.status === "active" ? "bg-green-100 text-green-700" : k.status === "rate_limited" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{k.status}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] ${k.status === "active" ? "bg-green-100 text-green-700" : k.status === "rate_limited" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{k.status === "needs_readding" ? "needs re-adding" : k.status}</span>
+                        {k.status === "needs_readding" && <p className="mt-1 text-xs text-red-600">This key cannot be decrypted with the current encryption secret. Re-add it; it has not been deleted.</p>}
                       </div>
                       {k.lastError && <p className="mt-0.5 truncate text-[11px] text-red-600">{k.lastError}</p>}
                     </div>

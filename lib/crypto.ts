@@ -29,14 +29,21 @@ export function decryptSecret(value: string | null | undefined): string | null {
   if (!value.startsWith(PREFIX)) {
     return value; // legacy plaintext
   }
-  const key = getKey();
-  const buf = Buffer.from(value.slice(PREFIX.length), "base64");
-  const iv = buf.subarray(0, 12);
-  const tag = buf.subarray(12, 28);
-  const enc = buf.subarray(28);
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
+  try {
+    const key = getKey();
+    const buf = Buffer.from(value.slice(PREFIX.length), "base64");
+    if (buf.length < 29) return null;
+    const iv = buf.subarray(0, 12);
+    const tag = buf.subarray(12, 28);
+    const enc = buf.subarray(28);
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
+  } catch {
+    // A rotated/missing secret must not crash a page or API route. Callers
+    // treat null for an encrypted value as a key that needs re-adding.
+    return null;
+  }
 }
 
 export function maskSecret(value: string | null | undefined, visible = 4): string | null {

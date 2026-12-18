@@ -1,5 +1,5 @@
 ﻿import { createServiceClient } from "@/lib/supabase/server";
-import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, isEncrypted, maskSecret } from "@/lib/crypto";
 import { createZernioClient, normalizeZernioError } from "@/lib/zernio-client";
 import type { Zernio } from "@/lib/zernio-client";
 
@@ -37,13 +37,15 @@ export type ZernioAccount = {
 };
 
 function toPublic(row: WorkspaceZernioKeyRow): ZernioKeyPublic {
+  const decrypted = decryptSecret(row.api_key_encrypted);
+  const needsReadding = isEncrypted(row.api_key_encrypted) && !decrypted;
   return {
     id: row.id,
     label: row.label,
-    masked: maskSecret(row.api_key_encrypted),
-    last4: row.key_last4 || (decryptSecret(row.api_key_encrypted)?.slice(-4) ?? null),
-    status: row.status || "active",
-    lastError: row.last_error,
+    masked: needsReadding ? null : maskSecret(row.api_key_encrypted),
+    last4: row.key_last4 || (decrypted?.slice(-4) ?? null),
+    status: needsReadding ? "needs_readding" : row.status || "active",
+    lastError: needsReadding ? "This key was encrypted with an unavailable secret. Please re-add it." : row.last_error,
     lastTestedAt: row.last_tested_at,
     createdAt: row.created_at,
   };
