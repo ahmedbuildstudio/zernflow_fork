@@ -95,6 +95,7 @@ export function ChannelsView({
   const router = useRouter();
   const [channels, setChannels] = useState(initialChannels);
   const [syncing, setSyncing] = useState(false);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [channelToDelete, setChannelToDelete] = useState<Channel | null>(null);
@@ -215,6 +216,17 @@ export function ChannelsView({
     } finally {
       setSyncing(false);
     }
+  }
+
+  async function handleCheck(channel: Channel) {
+    setCheckingId(channel.id);
+    try {
+      const res = await fetch(`/api/v1/channels/${channel.id}/check`, { method: "POST" });
+      const data = await readJson(res);
+      setSyncMessage(res.ok ? "Connection verified." : (data.error || `Connection check failed (HTTP ${res.status})`));
+      if (res.ok) setChannels((prev) => prev.map((c) => c.id === channel.id ? { ...c, needs_reconnect: false, reconnect_reason: null, is_active: true } : c));
+    } catch { setSyncMessage("Connection check failed. Check the server response."); }
+    finally { setCheckingId(null); }
   }
 
   async function handleToggleActive(channel: Channel) {
@@ -418,6 +430,9 @@ export function ChannelsView({
                     </div>
 
                     <div className="flex items-center gap-1">
+                      <button onClick={() => handleCheck(channel)} disabled={checkingId === channel.id} className="rounded-lg px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted disabled:opacity-50" title="Check connection">
+                        {checkingId === channel.id ? "Checking..." : "Check connection"}
+                      </button>
                       <button
                         onClick={() => handleToggleActive(channel)}
                         disabled={togglingId === channel.id}

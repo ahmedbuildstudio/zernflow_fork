@@ -184,8 +184,10 @@ export async function getZernioClientForChannel(workspaceId: string, channelId: 
   if (keys.length === 0) return null;
 
   const ownerId = (channel as any).zernio_key_id as string | null;
-  let selected = ownerId ? keys.find((k) => k.id === ownerId) || null : null;
-  if (!selected) selected = keys.find((k) => k.status === "active") || keys[0];
+  // Never silently send through another workspace key: account ownership is
+  // channel-specific and a fallback can send from the wrong social account.
+  const selected = ownerId ? keys.find((k) => k.id === ownerId) || null : null;
+  if (!selected) return null;
 
   return { zernio: createZernioClient(selected.apiKey), keyId: selected.id, lateAccountId: (channel as any).late_account_id };
 }

@@ -33,10 +33,13 @@ export async function POST() {
       appUrl: getPublicAppUrl(),
     });
 
+    // A successful provider sync is authoritative: clear stale local health flags.
+    const service = await createServiceClient();
+    await service.from("channels").update({ needs_reconnect: false, reconnect_reason: null }).eq("workspace_id", workspace.id);
+
     if (!result.hasKeys) {
       // No keys remain: mark existing channels inactive so the UI doesn't show
       // stale "connected" accounts that can no longer be synced/used.
-      const service = await createServiceClient();
       const { data: deactivatedRows } = await (service as any)
         .from("channels")
         .update({ is_active: false, zernio_key_id: null })

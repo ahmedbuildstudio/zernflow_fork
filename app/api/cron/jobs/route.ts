@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { FlowLoadError, resumeSession } from "@/lib/flow-engine/engine";
 import { supportsDmAutomation } from "@/lib/platforms";
 import type { Json } from "@/lib/types/database";
+import { isInvalidZernioTokenError } from "@/lib/zernio-health";
 
 // Signals the handler to skip retry/backoff and route straight to the
 // failed + settle branch (which performs/re-attempts the session cancel).
@@ -595,6 +596,7 @@ async function processJob(
           .from("broadcast_recipients")
           .update({ status: "sent", sent_at: new Date().toISOString() })
           .eq("id", payload.recipientId);
+        await supabase.from("channels").update({ needs_reconnect: false, reconnect_reason: null, is_active: true }).eq("id", recipient.channel_id);
 
         // Increment broadcast sent count
         await supabase.rpc("increment_broadcast_sent", {
@@ -602,7 +604,7 @@ async function processJob(
         });
       } catch (err) {
         const failureMessage = err instanceof Error ? err.message : String(err);
-        if (/meta no longer accepts|access token|reconnect|token.*expired|token.*revoked/i.test(failureMessage)) {
+        if (isInvalidZernioTokenError(err)) {
           await supabase.from("channels").update({ needs_reconnect: true, reconnect_reason: "Your social connection has expired. Reconnect it in Channels.", is_active: false }).eq("id", recipient.channel_id);
         }
         await supabase

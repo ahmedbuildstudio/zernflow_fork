@@ -3,10 +3,11 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getZernioClientForChannel } from "@/lib/zernio-keys";
 import { messagePreview } from "@/lib/message-preview";
 import { supportsDmAutomation } from "@/lib/platforms";
+import { isInvalidZernioTokenError, zernioErrorText } from "@/lib/zernio-health";
 
 function friendlyZernioError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  if (/meta no longer accepts|access token|reconnect|token.*expired|token.*revoked/i.test(message)) {
+  const message = zernioErrorText(error);
+  if (isInvalidZernioTokenError(error)) {
     return "Your social connection has expired. Please reconnect the account in Channels, then retry.";
   }
   return message || "Zernio could not send the message.";
@@ -146,6 +147,7 @@ export async function POST(request: NextRequest) {
 
     const messageId = (res.data as any)?.data?.messageId ?? null;
     const admin = await createServiceClient();
+    await admin.from("channels").update({ needs_reconnect: false, reconnect_reason: null, is_active: true }).eq("id", conversation.channel_id);
     await admin.from("messages").insert({ conversation_id: conversationId, direction: "outbound", text, platform_message_id: messageId, sent_by_user_id: user.id, status: "sent" });
 
     // Update conversation's last message info (ZernFlow-specific metadata)
@@ -179,14 +181,14 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     const reason = friendlyZernioError(error);
-    if (/reconnect/i.test(reason)) {
+    if (isInvalidZernioTokenError(error)) {
       const admin = await createServiceClient();
       await admin.from("channels").update({ needs_reconnect: true, reconnect_reason: reason, is_active: false }).eq("id", conversation.channel_id);
     }
     console.error("[message] send failed:", reason);
     return NextResponse.json(
-      { error: reason, code: /reconnect/i.test(reason) ? "CHANNEL_RECONNECT_REQUIRED" : "ZERNIO_SEND_FAILED" },
-      { status: /reconnect/i.test(reason) ? 409 : 502 }
+      { error: reason, code: isInvalidZernioTokenError(error) ? "CHANNEL_RECONNECT_REQUIRED" : "ZERNIO_SEND_FAILED" },
+      { status: isInvalidZernioTokenError(error) ? 409 : 502 }
     );
   }
 }
