@@ -147,12 +147,16 @@ async function handleWebhook(request: NextRequest) {
   const supabase = await createServiceClient();
 
   // Look up channel by late_account_id
-  const { data: channel } = await supabase
+  const { data: channels, error: channelError } = await supabase
     .from("channels")
     .select("*")
     .eq("late_account_id", account.id)
     .eq("is_active", true)
-    .single();
+    .order("updated_at", { ascending: false })
+    .limit(20);
+
+  const channel = channels?.[0] || null;
+  console.info(`[webhook] channel candidates account=${account.id} count=${channels?.length || 0} selected=${channel?.id || "none"} lookupError=${channelError?.code || "none"}`);
 
   console.info(`[webhook] channel lookup account=${account.id} found=${!!channel} platform=${channel?.platform || "none"}`);
 
@@ -343,12 +347,15 @@ async function handleCommentWebhook(
 ) {
   const supabase = await createServiceClient();
 
-  const { data: channel } = await supabase
+  const { data: channels } = await supabase
     .from("channels")
     .select("*")
     .eq("late_account_id", payload.account.id)
     .eq("is_active", true)
-    .single();
+    .order("updated_at", { ascending: false })
+    .limit(20);
+
+  const channel = channels?.[0] || null;
 
   if (!channel || !supportsDmAutomation(channel.platform)) {
     return NextResponse.json({ ok: true, skipped: true, reason: "channel_not_dm_capable" });
