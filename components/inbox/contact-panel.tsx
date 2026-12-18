@@ -63,21 +63,23 @@ export function ContactPanel({
       setLoadError(null);
       const supabase = createClient();
 
-      const [contactRes, tagsRes, fieldsRes, channelsRes] = await Promise.all([
+      const [contactRes, tagsRes, channelsRes, fieldsApiRes] = await Promise.all([
         supabase.from("contacts").select("*").eq("id", contactId!).single(),
         supabase
           .from("contact_tags")
           .select("tag_id, tags(*)")
           .eq("contact_id", contactId!),
-        supabase.from("contact_custom_fields").select("field_id, value").eq("contact_id", contactId!),
         supabase
           .from("contact_channels")
           .select("platform_username, channels(platform)")
           .eq("contact_id", contactId!),
+        fetch(`/api/v1/contacts/${contactId}/custom-fields`),
       ]);
+      const fieldsApiData = fieldsApiRes.ok ? await fieldsApiRes.json() as { fields?: Array<{ field_id: string; value: string }> } : { fields: [] };
+      const fieldsData = fieldsApiData.fields ?? [];
 
-      if (contactRes.error || tagsRes.error || fieldsRes.error || channelsRes.error) {
-        const error = contactRes.error || tagsRes.error || fieldsRes.error || channelsRes.error;
+      if (contactRes.error || tagsRes.error || channelsRes.error || !fieldsApiRes.ok) {
+        const error = contactRes.error || tagsRes.error || channelsRes.error;
         setLoadError(error?.message || "Some contact details could not be loaded.");
       }
       if (contactRes.data) {
@@ -85,12 +87,12 @@ export function ContactPanel({
           .map((ct) => ct.tags)
           .filter(Boolean) as TagRow[];
 
-        const fieldIds = (fieldsRes.data ?? []).map((cf) => cf.field_id);
+        const fieldIds = fieldsData.map((cf) => cf.field_id);
         const definitionsRes = fieldIds.length
           ? await supabase.from("custom_field_definitions").select("*").in("id", fieldIds)
           : { data: [], error: null };
         const definitions = new Map((definitionsRes.data ?? []).map((d) => [d.id, d]));
-        const customFields = (fieldsRes.data ?? [])
+        const customFields = fieldsData
           .map((cf) => ({ definition: definitions.get(cf.field_id) as CustomFieldDef | undefined, value: cf.value }))
           .filter((cf): cf is { definition: CustomFieldDef; value: string } => !!cf.definition);
 

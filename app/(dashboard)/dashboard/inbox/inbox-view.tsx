@@ -40,7 +40,10 @@ export function InboxView({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [conversationItems, setConversationItems] = useState(conversations);
   const [refreshing, setRefreshing] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+  // Date/time rendering must be deferred until hydration; a server and browser
+  // clock/locale can otherwise produce React error #418.
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  useEffect(() => setLastUpdated(new Date()), []);
 
   const refreshConversations = useCallback(async () => {
     setRefreshing(true);
@@ -139,7 +142,7 @@ export function InboxView({
       <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-3">
         <div>
           <h1 className="text-lg font-semibold">Inbox</h1>
-          <p className="text-xs text-muted-foreground">Last updated {lastUpdated.toLocaleTimeString()}</p>
+          <p className="text-xs text-muted-foreground">{lastUpdated ? `Last updated ${lastUpdated.toLocaleTimeString()}` : "Last updated —"}</p>
         </div>
         <button onClick={refreshConversations} disabled={refreshing} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-accent disabled:opacity-50">
           <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
