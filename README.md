@@ -76,7 +76,7 @@ CRON_SECRET=your-cron-secret              # For sequence processor + job schedul
 # AI_GATEWAY_API_KEY=...                  # Optional, for self-hosted (Vercel handles this automatically)
 ```
 
-After starting the app, go to **Settings** to enter your Zernio API key and (optionally) AI Gateway key.
+After starting the app, go to **Settings** to add your Zernio API key(s) and (optionally) configure the AI provider (base URL, API key, default model). Zernio keys and AI provider keys are stored encrypted in the database and managed from Settings (not env vars). The Zernio API endpoint uses the official `@zernio/node` SDK default and is not configurable in Settings.
 
 4. **Run**
 
@@ -85,6 +85,33 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000), sign up, and start building flows.
+
+## Environment Variables & Running Locally
+
+Copy `.env.example` to `.env.local` and fill in the values before running the app:
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `NEXT_PUBLIC_SUPABASE_URL` | yes | Supabase project URL. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Supabase anon/public key (used by browser + server). |
+| `SUPABASE_SERVICE_ROLE_KEY` | yes | Service role key for server-side sync/admin operations. Keep secret. |
+| `NEXT_PUBLIC_APP_URL` | yes in production | Public base URL (e.g. `https://app.example.com`). Used for auth redirects and Zernio webhook registration; behind a proxy set it to the external URL so cookies/redirects use HTTPS. |
+| `NEXT_PUBLIC_SITE_URL` | no | Public marketing site URL for metadata/sitemap; defaults to `NEXT_PUBLIC_APP_URL`. |
+| `ZERNIO_API_BASE_URL` | no | Zernio API base URL. Leave blank for the official SDK default (`https://zernio.com/api`). Only point it at a real Zernio endpoint; localhost/mock values are rejected in production. |
+| `CRON_SECRET` | yes for cron | Secret protecting `/api/cron/*`. |
+| `AI_GATEWAY_API_KEY` | no | Optional fallback key for AI Response nodes when no per-workspace provider is configured. |
+
+Zernio API keys are **not** set via environment variables: sign in, open **Settings → Zernio API Keys**, and add them there (stored encrypted per workspace). Same for the optional per-workspace AI provider.
+
+Run:
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm test           # unit tests
+```
+
+Apply `supabase/migrations/*.sql` in order to your Supabase project before first run. No production build or app start is required to review the source.
 
 ## Architecture
 

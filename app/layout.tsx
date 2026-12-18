@@ -1,8 +1,10 @@
-import type { Metadata } from "next";
+﻿import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import { getPublicSiteUrl } from "@/lib/public-url";
 
 const inter = Inter({ subsets: ["latin"] });
+const siteUrl = getPublicSiteUrl();
 
 export const metadata: Metadata = {
   title: {
@@ -11,12 +13,12 @@ export const metadata: Metadata = {
   },
   description:
     "Automate DMs, comments, and flows across Instagram, Facebook, WhatsApp, Telegram, X, Bluesky, and Reddit. Free, self-hostable, and open source.",
-  metadataBase: new URL("https://zernflow.com"),
+  metadataBase: new URL(siteUrl),
   openGraph: {
     title: "ZernFlow - The Open Source ManyChat Alternative",
     description:
       "Automate DMs, comments, and flows across Instagram, Facebook, WhatsApp, Telegram, X, Bluesky, and Reddit. Free, self-hostable, and open source.",
-    url: "https://zernflow.com",
+    url: siteUrl,
     siteName: "ZernFlow",
     type: "website",
   },

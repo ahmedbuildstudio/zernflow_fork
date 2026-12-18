@@ -31,6 +31,7 @@ yarn-error.log*
 # env files
 .env
 .env*.local
+.e2e-state.json
 
 # vercel
 .vercel
@@ -39,3 +40,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 supabase/.temp
+
+# secrets / local state (never commit)
+.env
+.env.*
+!.env.example
+.e2e-state.json
+*.local

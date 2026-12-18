@@ -19,7 +19,9 @@ import { createClient } from "@/lib/supabase/client";
 import type { Database, Json } from "@/lib/types/database";
 import { PLATFORM_LABELS } from "@/lib/platforms";
 
-type Channel = Database["public"]["Tables"]["channels"]["Row"];
+type Channel = Database["public"]["Tables"]["channels"]["Row"] & {
+  zernio_key_label?: string | null;
+};
 type CommentLog = Database["public"]["Tables"]["comment_logs"]["Row"];
 
 interface TriggerWithFlow {
@@ -186,7 +188,7 @@ export function GrowthView({
         });
       }
     } catch (err) {
-      console.error("Failed to create comment rule:", err);
+      console.error("Failed to create comment rule:", (err instanceof Error ? (err as Error).message : String(err)));
     } finally {
       setCreating(false);
     }
@@ -264,7 +266,7 @@ export function GrowthView({
         });
       }
     } catch (err) {
-      console.error("Failed to update comment rule:", err);
+      console.error("Failed to update comment rule:", (err instanceof Error ? (err as Error).message : String(err)));
     } finally {
       setSaving(false);
     }
@@ -367,7 +369,7 @@ export function GrowthView({
                   {channels.map((ch) => (
                     <option key={ch.id} value={ch.id}>
                       {ch.display_name || ch.username || ch.late_account_id} (
-                      {PLATFORM_LABELS[ch.platform]})
+                      {PLATFORM_LABELS[ch.platform]}) — key: {ch.zernio_key_label || "—"}
                     </option>
                   ))}
                 </select>

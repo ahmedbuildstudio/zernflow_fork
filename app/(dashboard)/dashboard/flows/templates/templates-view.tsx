@@ -304,7 +304,7 @@ export function TemplatesView({ workspaceId }: { workspaceId: string }) {
       const flow = await res.json();
       router.push(`/dashboard/flows/${flow.id}`);
     } catch (err) {
-      console.error("Failed to create flow from template:", err);
+      console.error("Failed to create flow from template:", (err instanceof Error ? (err as Error).message : String(err)));
       pendingRef.current = false;
       setCreating(null);
     }

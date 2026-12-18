@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+﻿import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/types/database";
 import type {
   FlowNode,
@@ -20,7 +20,9 @@ import type {
 import { executeAiResponse } from "./nodes/ai-response";
 import { adaptMessage } from "./platform-adapter";
 import { createZernioClient } from "@/lib/zernio-client";
+import { supportsDmAutomation } from "@/lib/platforms";
 import { requestPublicUrl } from "./request-public-url";
+import { getZernioClientForChannel } from "@/lib/zernio-keys";
 
 export async function executeFlow(
   supabase: SupabaseClient<Database>,
@@ -72,8 +74,9 @@ export async function executeFlow(
     .eq("id", context.channelId)
     .single();
 
-  context.platform = channel?.platform as FlowExecutionContext["platform"];
-  if (channel?.late_account_id && !context.lateAccountId) {
+  if (!channel || !supportsDmAutomation(channel.platform)) return;
+  context.platform = channel.platform as FlowExecutionContext["platform"];
+  if (channel.late_account_id && !context.lateAccountId) {
     context.lateAccountId = channel.late_account_id;
   }
 
@@ -173,8 +176,9 @@ export async function resumeSession(
     .eq("id", context.channelId)
     .single();
 
-  context.platform = channel?.platform as FlowExecutionContext["platform"];
-  if (channel?.late_account_id && !context.lateAccountId) {
+  if (!channel || !supportsDmAutomation(channel.platform)) return;
+  context.platform = channel.platform as FlowExecutionContext["platform"];
+  if (channel.late_account_id && !context.lateAccountId) {
     context.lateAccountId = channel.late_account_id;
   }
 
@@ -414,7 +418,7 @@ async function sendFirstMessageAsPrivateReply(
       event_type: "message_sent",
     });
   } catch (error) {
-    console.error("Failed to send comment-context message as private reply:", error);
+    console.error("Failed to send comment-context message as private reply:", (error instanceof Error ? (error as Error).message : String(error)));
     await supabase.from("messages").insert({
       conversation_id: context.conversationId,
       direction: "outbound",
@@ -437,16 +441,18 @@ async function executeSendMessage(
   data: SendMessageNodeData,
   context: FlowExecutionContext
 ) {
-  // Get workspace for API key
-  const { data: workspace } = await supabase
-    .from("workspaces")
-    .select("late_api_key_encrypted")
-    .eq("id", context.workspaceId)
-    .single();
-
-  if (!workspace?.late_api_key_encrypted) return;
-
-  const zernio = createZernioClient(workspace.late_api_key_encrypted);
+  // Resolve Zernio client for this channel (supports multiple keys)
+  const zctx = await getZernioClientForChannel(context.workspaceId, context.channelId);
+  let zernio = zctx?.zernio || null;
+  if (!zernio) {
+    const { data: workspace } = await supabase
+      .from("workspaces")
+      .select("late_api_key_encrypted")
+      .eq("id", context.workspaceId)
+      .single();
+    if (!workspace?.late_api_key_encrypted) return;
+    zernio = createZernioClient(workspace.late_api_key_encrypted);
+  }
 
   // Resolve late_account_id from channel if not in context
   let lateAccountId = context.lateAccountId;
@@ -457,7 +463,7 @@ async function executeSendMessage(
       .eq("id", context.channelId)
       .single();
 
-    if (!channel) return;
+    if (!channel || !supportsDmAutomation(channel.platform)) return;
     lateAccountId = channel.late_account_id;
     if (!context.platform) {
       context.platform = channel.platform as FlowExecutionContext["platform"];
@@ -553,7 +559,7 @@ async function executeSendMessage(
         event_type: "message_sent",
       });
     } catch (error) {
-      console.error("Failed to send message:", error);
+      console.error("Failed to send message:", (error instanceof Error ? (error as Error).message : String(error)));
       await supabase.from("messages").insert({
         conversation_id: context.conversationId,
         direction: "outbound",
@@ -787,7 +793,7 @@ async function executeHttpRequest(
       }
     }
   } catch (error) {
-    console.error("HTTP request failed:", error);
+    console.error("HTTP request failed:", (error instanceof Error ? (error as Error).message : String(error)));
   }
 }
 
@@ -865,15 +871,17 @@ async function executeCommentReply(
   data: CommentReplyNodeData,
   context: FlowExecutionContext
 ) {
-  const { data: workspace } = await supabase
-    .from("workspaces")
-    .select("late_api_key_encrypted")
-    .eq("id", context.workspaceId)
-    .single();
-
-  if (!workspace?.late_api_key_encrypted) return;
-
-  const zernio = createZernioClient(workspace.late_api_key_encrypted);
+  const zctx = await getZernioClientForChannel(context.workspaceId, context.channelId);
+  let zernio = zctx?.zernio || null;
+  if (!zernio) {
+    const { data: workspace } = await supabase
+      .from("workspaces")
+      .select("late_api_key_encrypted")
+      .eq("id", context.workspaceId)
+      .single();
+    if (!workspace?.late_api_key_encrypted) return;
+    zernio = createZernioClient(workspace.late_api_key_encrypted);
+  }
 
   // Resolve late_account_id
   let lateAccountId = context.lateAccountId;
@@ -905,7 +913,7 @@ async function executeCommentReply(
       body: { accountId: lateAccountId, message: text, commentId },
     });
   } catch (error) {
-    console.error("Failed to post comment reply:", error);
+    console.error("Failed to post comment reply:", (error instanceof Error ? (error as Error).message : String(error)));
   }
 }
 
@@ -918,15 +926,17 @@ async function executePrivateReply(
   data: PrivateReplyNodeData,
   context: FlowExecutionContext
 ) {
-  const { data: workspace } = await supabase
-    .from("workspaces")
-    .select("late_api_key_encrypted")
-    .eq("id", context.workspaceId)
-    .single();
-
-  if (!workspace?.late_api_key_encrypted) return;
-
-  const zernio = createZernioClient(workspace.late_api_key_encrypted);
+  const zctx = await getZernioClientForChannel(context.workspaceId, context.channelId);
+  let zernio = zctx?.zernio || null;
+  if (!zernio) {
+    const { data: workspace } = await supabase
+      .from("workspaces")
+      .select("late_api_key_encrypted")
+      .eq("id", context.workspaceId)
+      .single();
+    if (!workspace?.late_api_key_encrypted) return;
+    zernio = createZernioClient(workspace.late_api_key_encrypted);
+  }
 
   // Resolve late_account_id
   let lateAccountId = context.lateAccountId;
@@ -969,7 +979,7 @@ async function executePrivateReply(
       status: "sent",
     });
   } catch (error) {
-    console.error("Failed to send private reply:", error);
+    console.error("Failed to send private reply:", (error instanceof Error ? (error as Error).message : String(error)));
     await supabase.from("messages").insert({
       conversation_id: context.conversationId,
       direction: "outbound",
@@ -1022,6 +1032,7 @@ async function executeEnrollSequence(
     console.error("enrollSequence node missing sequenceId");
     return;
   }
+  if (!supportsDmAutomation(context.platform)) return;
 
   // Verify sequence exists and is active
   const { data: sequence } = await supabase
@@ -1060,7 +1071,7 @@ async function executeEnrollSequence(
     });
 
   if (error && error.code !== "23505") {
-    console.error("Failed to enroll contact in sequence:", error);
+    console.error("Failed to enroll contact in sequence:", (error instanceof Error ? (error as Error).message : String(error)));
   }
 }
 
@@ -1088,3 +1099,4 @@ function interpolateVariables(
     return typeof value === "object" ? JSON.stringify(value) : String(value);
   });
 }
+

@@ -1,6 +1,8 @@
-import type { MetadataRoute } from "next";
+﻿import type { MetadataRoute } from "next";
+import { getPublicSiteUrl } from "@/lib/public-url";
 
 export default function robots(): MetadataRoute.Robots {
+  const siteUrl = getPublicSiteUrl();
   return {
     rules: [
       {
@@ -9,6 +11,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/dashboard/", "/api/", "/invite/"],
       },
     ],
-    sitemap: "https://zernflow.com/sitemap.xml",
+    sitemap: `${siteUrl}/sitemap.xml`,
   };
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { FlowLoadError, resumeSession } from "@/lib/flow-engine/engine";
+import { supportsDmAutomation } from "@/lib/platforms";
 import type { Json } from "@/lib/types/database";
 
 // Signals the handler to skip retry/backoff and route straight to the
@@ -95,10 +96,7 @@ export async function GET(request: NextRequest) {
         .eq("status", "processing")
         .is("claimed_at", null);
       if (stampError) {
-        console.error(
-          `Failed to stamp claimed_at on unaged job ${job.id}:`,
-          stampError
-        );
+        console.error(`Failed to stamp claimed_at on unaged job ${job.id}:`, (stampError instanceof Error ? (stampError as Error).message : String(stampError)));
       }
       continue;
     }
@@ -139,7 +137,7 @@ export async function GET(request: NextRequest) {
       // Unknown outcome: the UPDATE may have committed with only the response
       // lost. Skip; if it did commit, the stale-claim reclaim above picks the
       // job up again once claimed_at ages past the cutoff.
-      console.error(`Failed to claim job ${job.id}:`, claimError);
+      console.error(`Failed to claim job ${job.id}:`, (claimError instanceof Error ? (claimError as Error).message : String(claimError)));
       continue;
     }
     if (!claimed || claimed.length === 0) continue; // Claim lost to another run
@@ -236,10 +234,7 @@ async function failJobAndSettleSession({
     if (sessionError || !session) {
       // Unknown state: do not cancel blind (the session may be healthily
       // waiting at a later node). Log so a possible strand stays visible.
-      console.error(
-        `Could not load session ${sessionId} to settle after job ${job.id} exhausted retries; session may be left active:`,
-        sessionError
-      );
+      console.error(`Could not load session ${sessionId} to settle after job ${job.id} exhausted retries; session may be left active:`, (sessionError instanceof Error ? (sessionError as Error).message : String(sessionError)));
       return;
     }
     if (session.status !== "active") return;
@@ -253,9 +248,7 @@ async function failJobAndSettleSession({
         if (parked) return;
       } catch (err) {
         console.error(
-          `Could not verify session ${sessionId} state after job ${job.id} exhausted retries; session may be left active:`,
-          err
-        );
+          `Could not verify session ${sessionId} state after job ${job.id} exhausted retries; session may be left active:`, (err instanceof Error ? (err as Error).message : String(err)));
         return;
       }
       // Written to within the stale window: a concurrent resume may be
@@ -315,9 +308,7 @@ async function settleBroadcastRecipientAsFailed({
     .select();
   if (error) {
     console.error(
-      `Failed to settle broadcast recipient ${payload.recipientId} after job ${job.id} exhausted retries; recipient may be left unfinished:`,
-      error
-    );
+      `Failed to settle broadcast recipient ${payload.recipientId} after job ${job.id} exhausted retries; recipient may be left unfinished:`, (error instanceof Error ? (error as Error).message : String(error)));
     return;
   }
   if (settled && settled.length > 0) {
@@ -478,9 +469,7 @@ async function processJob(
           );
         }
         console.error(
-          `Failed to resume flow session ${payload.sessionId} (flow ${session.flow_id}), session cancelled:`,
-          err
-        );
+          `Failed to resume flow session ${payload.sessionId} (flow ${session.flow_id}), session cancelled:`, (err instanceof Error ? (err as Error).message : String(err)));
         throw err;
       }
       break;
@@ -544,23 +533,26 @@ async function processJob(
 
       if (recipient.status !== "pending") return;
 
-      // Get workspace API key
+      // Get workspace API key (multi-key aware)
       const broadcast = recipient.broadcasts as { workspace_id: string } | null;
       if (!broadcast) return;
 
-      const { data: workspace } = await supabase
-        .from("workspaces")
-        .select("late_api_key_encrypted")
-        .eq("id", broadcast.workspace_id)
-        .single();
+      const channel = recipient.channels as { late_account_id: string; platform: string } | null;
+      if (!channel || !supportsDmAutomation(channel.platform)) return;
 
-      if (!workspace?.late_api_key_encrypted) return;
-
-      const { createZernioClient } = await import("@/lib/zernio-client");
-      const zernio = createZernioClient(workspace.late_api_key_encrypted);
-
-      const channel = recipient.channels as { late_account_id: string } | null;
-      if (!channel) return;
+      const { getZernioClientForChannel } = await import("@/lib/zernio-keys");
+      const zctx = await getZernioClientForChannel(broadcast.workspace_id, recipient.channel_id);
+      let zernioClient: any = zctx?.zernio || null;
+      if (!zernioClient) {
+        const { data: workspace } = await supabase
+          .from("workspaces")
+          .select("late_api_key_encrypted")
+          .eq("id", broadcast.workspace_id)
+          .single();
+        if (!workspace?.late_api_key_encrypted) return;
+        const { createZernioClient } = await import("@/lib/zernio-client");
+        zernioClient = createZernioClient(workspace.late_api_key_encrypted);
+      }
 
       // Get the conversation for this contact+channel (need late_conversation_id)
       const { data: conv } = await supabase
@@ -594,7 +586,7 @@ async function processJob(
       if (!sendClaim || sendClaim.length === 0) return;
 
       try {
-        await zernio.messages.sendInboxMessage({
+        await zernioClient.messages.sendInboxMessage({
           path: { conversationId: conv.late_conversation_id },
           body: { accountId: channel.late_account_id, message: messageContent?.text || "" },
         });

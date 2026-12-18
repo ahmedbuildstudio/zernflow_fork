@@ -1,8 +1,11 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+﻿import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/types/database";
 import type { FlowExecutionContext, AiResponseNodeData } from "../types";
 import { createZernioClient } from "@/lib/zernio-client";
+import { supportsDmAutomation } from "@/lib/platforms";
 import { generateText, createGateway } from "ai";
+import { getDecryptedAiProvider, normalizeBaseUrl } from "@/lib/ai-provider";
+import { getZernioClientForChannel } from "@/lib/zernio-keys";
 
 // Halt the run: continuing would let a downstream Send Message deliver the
 // literal "{{ai_response}}" token to the contact (same pause mechanism as
@@ -18,25 +21,68 @@ async function cancelRun(
   return "pause";
 }
 
+async function generateWithOpenAICompatible(opts: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  messages: Array<{ role: "user" | "assistant"; content: string }>;
+  temperature: number;
+  maxTokens: number;
+}): Promise<string> {
+  const url = normalizeBaseUrl(opts.baseUrl) + "/chat/completions";
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${opts.apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: opts.model || "auto",
+      messages: [
+        { role: "system", content: opts.systemPrompt || "You are a helpful customer support agent." },
+        ...opts.messages,
+      ],
+      temperature: opts.temperature ?? 0.7,
+      max_tokens: opts.maxTokens ?? 500,
+    }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`AI provider error (${res.status}): ${text.slice(0, 300) || res.statusText}`);
+  }
+
+  const data = await res.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content === "string") return content;
+  // Some providers return array content parts
+  if (Array.isArray(content)) {
+    return content.map((p: any) => (typeof p === "string" ? p : p?.text || "")).join("");
+  }
+  throw new Error("AI provider returned no message content");
+}
+
 export async function executeAiResponse(
   supabase: SupabaseClient<Database>,
   data: AiResponseNodeData,
   context: FlowExecutionContext,
   sessionId: string
 ) {
-  // Get workspace for Zernio API key + AI Gateway key
-  const { data: workspace } = await supabase
+  // Resolve Zernio client for this channel (multi-key aware)
+  const zernioCtx = await getZernioClientForChannel(context.workspaceId, context.channelId);
+  const legacyWorkspace = !zernioCtx ? (await supabase
     .from("workspaces")
-    .select("late_api_key_encrypted, ai_api_key")
+    .select("late_api_key_encrypted")
     .eq("id", context.workspaceId)
-    .single();
+    .single()).data : null;
 
-  if (!workspace?.late_api_key_encrypted) {
+  if (!zernioCtx && !legacyWorkspace?.late_api_key_encrypted) {
     console.error("No Zernio API key for workspace:", context.workspaceId);
     return cancelRun(supabase, sessionId);
   }
 
-  const zernio = createZernioClient(workspace.late_api_key_encrypted);
+  const zernio = zernioCtx?.zernio || createZernioClient(legacyWorkspace!.late_api_key_encrypted!);
 
   // Resolve late_account_id from channel if not in context
   let lateAccountId = context.lateAccountId;
@@ -47,8 +93,8 @@ export async function executeAiResponse(
       .eq("id", context.channelId)
       .single();
 
-    if (!channel) {
-      console.error("No channel found for id:", context.channelId);
+    if (!channel || !supportsDmAutomation(channel.platform)) {
+      if (!channel) console.error("No channel found for id:", context.channelId);
       return cancelRun(supabase, sessionId);
     }
     lateAccountId = channel.late_account_id;
@@ -98,18 +144,40 @@ export async function executeAiResponse(
   }
 
   try {
-    const model = data.model || "openai/gpt-4o-mini";
-    const aiGatewayKey = workspace.ai_api_key || process.env.AI_GATEWAY_API_KEY;
-    const gw = createGateway({ apiKey: aiGatewayKey || undefined });
-    const result = await generateText({
-      model: gw(model),
-      system: data.systemPrompt || "You are a helpful customer support agent.",
-      messages: aiMessages,
-      temperature: data.temperature ?? 0.7,
-      maxOutputTokens: data.maxTokens ?? 500,
-    });
+    const provider = await getDecryptedAiProvider(context.workspaceId);
+    const nodeModel = (data.model || "").trim();
+    const useDefault = !nodeModel || nodeModel === "__default__" || nodeModel.toLowerCase() === "use default";
+    const resolvedModel = useDefault ? (provider?.defaultModel || "auto") : nodeModel;
 
-    const text = result.text;
+    let text: string;
+
+    if (provider?.hasCustomProvider && provider.baseUrl && provider.apiKey) {
+      // Custom OpenAI-compatible provider
+      text = await generateWithOpenAICompatible({
+        baseUrl: provider.baseUrl,
+        apiKey: provider.apiKey,
+        model: resolvedModel || "auto",
+        systemPrompt: data.systemPrompt || "You are a helpful customer support agent.",
+        messages: aiMessages,
+        temperature: data.temperature ?? 0.7,
+        maxTokens: data.maxTokens ?? 500,
+      });
+    } else {
+      // Legacy behavior: Vercel AI Gateway / env
+      const model = resolvedModel && resolvedModel !== "auto" ? resolvedModel : (data.model || "openai/gpt-4o-mini");
+      // If user selected "Use default (auto)" in legacy mode, keep old default model.
+      const legacyModel = useDefault ? "openai/gpt-4o-mini" : model;
+      const aiGatewayKey = provider?.apiKey || process.env.AI_GATEWAY_API_KEY;
+      const gw = createGateway({ apiKey: aiGatewayKey || undefined });
+      const result = await generateText({
+        model: gw(legacyModel),
+        system: data.systemPrompt || "You are a helpful customer support agent.",
+        messages: aiMessages,
+        temperature: data.temperature ?? 0.7,
+        maxOutputTokens: data.maxTokens ?? 500,
+      });
+      text = result.text;
+    }
 
     // Expose the generated text to downstream nodes as {{ai_response}}
     context.variables = { ...(context.variables ?? {}), ai_response: text };
@@ -141,7 +209,7 @@ export async function executeAiResponse(
       });
     }
   } catch (error) {
-    console.error("Failed to generate or send AI response:", error);
+    console.error("Failed to generate or send AI response:", (error instanceof Error ? (error as Error).message : String(error)));
 
     await supabase.from("messages").insert({
       conversation_id: context.conversationId,

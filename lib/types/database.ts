@@ -1,4 +1,4 @@
-import type { Platform } from "@/lib/platforms";
+import type { DmPlatform, Platform } from "@/lib/platforms";
 
 export type Json =
   | string
@@ -102,6 +102,72 @@ export interface Database {
         };
         Relationships: [];
       };
+      workspace_ai_providers: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          base_url: string | null;
+          api_key_encrypted: string | null;
+          api_key_last4: string | null;
+          default_model: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          base_url?: string | null;
+          api_key_encrypted?: string | null;
+          api_key_last4?: string | null;
+          default_model?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          base_url?: string | null;
+          api_key_encrypted?: string | null;
+          api_key_last4?: string | null;
+          default_model?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspace_zernio_keys: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          label: string | null;
+          api_key_encrypted: string;
+          key_last4: string | null;
+          status: string;
+          last_error: string | null;
+          last_tested_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          label?: string | null;
+          api_key_encrypted: string;
+          key_last4?: string | null;
+          status?: string;
+          last_error?: string | null;
+          last_tested_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          label?: string | null;
+          api_key_encrypted?: string;
+          key_last4?: string | null;
+          status?: string;
+          last_error?: string | null;
+          last_tested_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       workspace_members: {
         Row: {
           workspace_id: string;
@@ -134,6 +200,7 @@ export interface Database {
           workspace_id: string;
           platform: Platform;
           late_account_id: string;
+          zernio_key_id: string | null;
           username: string | null;
           display_name: string | null;
           profile_picture: string | null;
@@ -150,6 +217,7 @@ export interface Database {
           workspace_id: string;
           platform: Platform;
           late_account_id: string;
+          zernio_key_id?: string | null;
           username?: string | null;
           display_name?: string | null;
           profile_picture?: string | null;
@@ -164,6 +232,7 @@ export interface Database {
         Update: {
           platform?: Platform;
           late_account_id?: string;
+          zernio_key_id?: string | null;
           username?: string | null;
           display_name?: string | null;
           profile_picture?: string | null;
@@ -593,7 +662,7 @@ export interface Database {
           channel_id: string;
           contact_id: string;
           late_conversation_id: string | null;
-          platform: Platform;
+          platform: DmPlatform;
           status: ConversationStatus;
           assigned_to: string | null;
           last_message_at: string | null;
@@ -609,7 +678,7 @@ export interface Database {
           channel_id: string;
           contact_id: string;
           late_conversation_id?: string | null;
-          platform: Platform;
+          platform: DmPlatform;
           status?: ConversationStatus;
           assigned_to?: string | null;
           last_message_at?: string | null;

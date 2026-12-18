@@ -357,7 +357,7 @@ export function AnalyticsView({
       }
       setMessageVolume(msgData);
     } catch (err) {
-      console.error("Failed to fetch analytics:", err);
+      console.error("Failed to fetch analytics:", (err instanceof Error ? (err as Error).message : String(err)));
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,7 @@
 "use server";
 
 import { getWorkspace } from "@/lib/workspace";
+import { supportsDmAutomation } from "@/lib/platforms";
 import { revalidatePath } from "next/cache";
 import type { SequenceStep } from "@/lib/types/database";
 
@@ -93,6 +94,16 @@ export async function enrollContact(
 
   if (!sequence) return { error: "Sequence not found" };
   if (sequence.status !== "active") return { error: "Sequence is not active" };
+
+  const { data: channel } = await supabase
+    .from("channels")
+    .select("platform")
+    .eq("id", channelId)
+    .eq("workspace_id", workspace.id)
+    .single();
+  if (!channel || !supportsDmAutomation(channel.platform)) {
+    return { error: "Sequences require a DM-capable channel" };
+  }
 
   const steps = (sequence.steps as unknown as SequenceStep[]) || [];
   if (steps.length === 0) return { error: "Sequence has no steps" };

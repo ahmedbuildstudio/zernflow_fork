@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/types/database";
 import { executeFlow } from "@/lib/flow-engine/engine";
 import { createZernioClient } from "@/lib/zernio-client";
+import { supportsDmAutomation } from "@/lib/platforms";
 
 type Channel = Database["public"]["Tables"]["channels"]["Row"];
 type Trigger = Database["public"]["Tables"]["triggers"]["Row"];
@@ -95,6 +96,10 @@ export async function processComment({
   channel: Channel;
   comment: IncomingComment;
 }): Promise<ProcessCommentResult> {
+  if (!supportsDmAutomation(channel.platform)) {
+    return { matched: false, error: "Channel does not support comment automation" };
+  }
+
   const { data: alreadyLogged } = await supabase
     .from("comment_logs")
     .select("id")
@@ -169,15 +174,20 @@ export async function processComment({
 
     let replySent = false;
     if (config.replyText) {
-      const { data: workspace } = await supabase
-        .from("workspaces")
-        .select("late_api_key_encrypted")
-        .eq("id", channel.workspace_id)
-        .single();
+      const { getZernioClientForChannel } = await import("@/lib/zernio-keys");
+      const zctx = await getZernioClientForChannel(channel.workspace_id, channel.id);
+      let zernio = zctx?.zernio || null;
+      if (!zernio) {
+        const { data: workspace } = await supabase
+          .from("workspaces")
+          .select("late_api_key_encrypted")
+          .eq("id", channel.workspace_id)
+          .single();
+        if (workspace?.late_api_key_encrypted) zernio = createZernioClient(workspace.late_api_key_encrypted);
+      }
 
-      if (workspace?.late_api_key_encrypted) {
+      if (zernio) {
         try {
-          const zernio = createZernioClient(workspace.late_api_key_encrypted);
           await zernio.comments.replyToInboxPost({
             path: { postId: comment.postId },
             body: {
@@ -188,7 +198,7 @@ export async function processComment({
           });
           replySent = true;
         } catch (err) {
-          console.error("Failed to post comment reply:", err);
+          console.error("Failed to post comment reply:", (err instanceof Error ? (err as Error).message : String(err)));
         }
       }
     }
@@ -241,7 +251,7 @@ export async function processComment({
         });
         dmSent = true;
       } catch (err) {
-        console.error("Failed to execute comment flow:", err);
+        console.error("Failed to execute comment flow:", (err instanceof Error ? (err as Error).message : String(err)));
       }
     }
 

@@ -2,6 +2,7 @@ import { getWorkspace } from "@/lib/workspace";
 import Link from "next/link";
 import { GitBranch, Sparkles, Plug } from "lucide-react";
 import { CreateFlowButton } from "@/components/create-flow-button";
+import { supportsDmAutomation } from "@/lib/platforms";
 import { ImportFlowButton, ExportFlowButton, DeleteFlowButton } from "@/components/flow-actions";
 import type { FlowStatus } from "@/lib/types/database";
 
@@ -36,7 +37,7 @@ function formatDate(dateString: string) {
 export default async function FlowsPage() {
   const { workspace, supabase } = await getWorkspace();
 
-  const [{ data: flows }, { count: channelCount }] = await Promise.all([
+  const [{ data: flows }, { data: channels }] = await Promise.all([
     supabase
       .from("flows")
       .select("id, name, description, status, updated_at, version, nodes, edges")
@@ -44,10 +45,14 @@ export default async function FlowsPage() {
       .order("updated_at", { ascending: false }),
     supabase
       .from("channels")
-      .select("*", { count: "exact", head: true })
+      .select("platform", { count: "exact" })
       .eq("workspace_id", workspace.id)
       .eq("is_active", true),
   ]);
+
+  const dmChannelCount = (channels ?? []).filter((c) =>
+    supportsDmAutomation(c.platform)
+  ).length;
 
   return (
     <div className="flex h-full flex-col">
@@ -74,7 +79,7 @@ export default async function FlowsPage() {
       </div>
 
       <div className="flex-1 overflow-auto px-8 py-6">
-      {(channelCount ?? 0) === 0 && (
+      {dmChannelCount === 0 && (
         <div className="mt-6 flex items-center gap-4 rounded-xl border border-dashed border-border bg-card p-5">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
             <Plug className="h-5 w-5 text-primary" />

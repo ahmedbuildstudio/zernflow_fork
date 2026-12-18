@@ -15,6 +15,14 @@ type Conversation = Database["public"]["Tables"]["conversations"]["Row"] & {
 };
 type Message = Database["public"]["Tables"]["messages"]["Row"];
 
+
+async function readJson(res: Response) {
+  const text = await res.text();
+  if (!text) return {} as any;
+  try { return JSON.parse(text); } catch {
+    return { error: text.slice(0, 200) || 'Request failed (' + res.status + ')' };
+  }
+}
 export function InboxView({
   conversations,
   workspaceId,
@@ -37,7 +45,7 @@ export function InboxView({
     setSyncError(null);
     try {
       const res = await fetch("/api/v1/channels/sync", { method: "POST" });
-      const data = await res.json();
+      const data = await readJson(res);
       if (!res.ok || data.error) {
         setSyncError(data.error || "Sync failed");
         return;
@@ -69,14 +77,14 @@ export function InboxView({
           `/api/v1/messages?conversationId=${selected!.id}`
         );
         if (res.ok) {
-          const data = await res.json();
-          setMessages(data ?? []);
+          const data = await readJson(res);
+          setMessages(Array.isArray(data) ? data : []);
         } else {
           console.error("Failed to load messages:", res.status);
           setMessages([]);
         }
       } catch (err) {
-        console.error("Failed to load messages:", err);
+        console.error("Failed to load messages:", (err instanceof Error ? (err as Error).message : String(err)));
         setMessages([]);
       } finally {
         setLoadingMessages(false);

@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     const result = await processSequenceSteps();
     return NextResponse.json(result);
   } catch (err) {
-    console.error("Sequence cron failed:", err);
+    console.error("Sequence cron failed:", (err instanceof Error ? (err as Error).message : String(err)));
     return NextResponse.json(
       { error: "Internal error" },
       { status: 500 }

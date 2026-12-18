@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createZernioClient } from "@/lib/zernio-client";
+import { getZernioClientForChannel } from "@/lib/zernio-keys";
 import { messagePreview } from "@/lib/message-preview";
+import { supportsDmAutomation } from "@/lib/platforms";
 
 /**
  * GET /api/v1/messages?conversationId=...
@@ -23,7 +25,7 @@ export async function GET(request: NextRequest) {
   // Look up the Zernio conversation ID and workspace API key
   const { data: conversation } = await supabase
     .from("conversations")
-    .select("late_conversation_id, workspace_id, channels(late_account_id)")
+    .select("late_conversation_id, workspace_id, channels(late_account_id, platform)")
     .eq("id", conversationId)
     .single();
 
@@ -41,9 +43,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "API key not configured" }, { status: 400 });
   }
 
-  const channel = conversation.channels as { late_account_id: string } | null;
-  if (!channel?.late_account_id) {
-    return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+  const channel = conversation.channels as { late_account_id: string; platform: string } | null;
+  if (!channel?.late_account_id || !supportsDmAutomation(channel.platform)) {
+    return NextResponse.json({ error: "DM-capable channel not found" }, { status: 404 });
   }
 
   // Fetch messages from Zernio API
@@ -80,7 +82,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(messages);
   } catch (error) {
-    console.error("Failed to fetch messages from Zernio API:", error);
+    console.error("Failed to fetch messages from Zernio API:", (error instanceof Error ? (error as Error).message : String(error)));
     return NextResponse.json(
       { error: "Failed to fetch messages" },
       { status: 500 }
@@ -128,9 +130,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const channel = conversation.channels as { late_account_id: string } | null;
-  if (!channel?.late_account_id) {
-    return NextResponse.json({ error: "Channel not found or missing Zernio account ID" }, { status: 404 });
+  const channel = conversation.channels as { late_account_id: string; platform: string } | null;
+  if (!channel?.late_account_id || !supportsDmAutomation(channel.platform)) {
+    return NextResponse.json({ error: "DM-capable channel not found or missing Zernio account ID" }, { status: 404 });
   }
 
   const { data: workspace } = await supabase
@@ -183,7 +185,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Failed to send message via Zernio API:", error);
+    console.error("Failed to send message via Zernio API:", (error instanceof Error ? (error as Error).message : String(error)));
     return NextResponse.json(
       { error: `Failed to send message: ${error}` },
       { status: 500 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   Check,
   Copy,
@@ -18,13 +19,39 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PlatformIcon } from "@/components/platform-icon";
 import type { Database } from "@/lib/types/database";
 import {
-  PLATFORMS,
+  CONNECTABLE_PLATFORMS,
   PLATFORM_LABELS,
+  isPublishingOnlyPlatform,
   platformLabel,
+  supportsDmAutomation,
   type Platform,
 } from "@/lib/platforms";
 
-type Channel = Database["public"]["Tables"]["channels"]["Row"];
+type Channel = Database["public"]["Tables"]["channels"]["Row"] & {
+  zernio_key_label?: string | null;
+};
+
+type KeySyncStatus = {
+  keyId: string;
+  label: string | null;
+  status: "active" | "invalid" | "rate_limited";
+  accountCount: number;
+  error: string | null;
+};
+
+type SyncIssue = {
+  platform: string;
+  platformName: string;
+  accountName: string | null;
+  keyLabel: string | null;
+  message: string;
+};
+
+function formatSyncIssue(issue: SyncIssue): string {
+  const who = [issue.platformName, issue.accountName].filter(Boolean).join(" / ");
+  const key = issue.keyLabel ? ` [${issue.keyLabel}]` : "";
+  return `${who || issue.platform}${key}: ${issue.message}`;
+}
 
 
 function getDmLink(platform: Platform, username: string | null): { url: string | null; label: string } {
@@ -51,12 +78,21 @@ function getDmLink(platform: Platform, username: string | null): { url: string |
   }
 }
 
+
+async function readJson(res: Response) {
+  const text = await res.text();
+  if (!text) return {} as any;
+  try { return JSON.parse(text); } catch {
+    return { error: text.slice(0, 200) || 'Request failed (' + res.status + ')' };
+  }
+}
 export function ChannelsView({
   channels: initialChannels,
 }: {
   channels: Channel[];
   workspaceId: string;
 }) {
+  const router = useRouter();
   const [channels, setChannels] = useState(initialChannels);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
@@ -89,7 +125,7 @@ export function ChannelsView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform }),
       });
-      const data = await res.json();
+      const data = await readJson(res);
 
       if (!res.ok || data.error) {
         setSyncMessage(data.error || "Failed to connect");
@@ -114,16 +150,19 @@ export function ChannelsView({
     setSyncMessage(null);
 
     try {
-      const res = await fetch("/api/v1/channels/sync", { method: "POST" });
-      const data = await res.json();
+      const res = await fetch("/api/v1/channels/sync", { method: "POST", cache: "no-store" });
+      const data = await readJson(res);
 
-      if (!res.ok || data.error) {
-        setSyncMessage(data.error || "Sync failed");
-        return;
+      // Only replace the list when the API actually returned one. An empty or
+      // non-JSON response must not wipe the channels the user already sees.
+      if (Array.isArray(data.channels)) {
+        setChannels(data.channels as Channel[]);
       }
 
-      const syncedChannels: Channel[] = data.channels ?? [];
-      setChannels(syncedChannels);
+      if (!res.ok || data.error) {
+        setSyncMessage(data.error || `Sync failed (HTTP ${res.status}). Check the server response.`);
+        return;
+      }
       const {
         created,
         updated,
@@ -131,28 +170,48 @@ export function ChannelsView({
         conversationsImported = 0,
         failed = [],
         skipped = [],
-      } = data.synced;
-      const nothingChanged =
-        created === 0 && updated === 0 && deactivated === 0 && conversationsImported === 0;
-      if (failed.length > 0) {
-        setSyncMessage(`Could not save some channels: ${failed.join("; ")}`);
-      } else if (nothingChanged && syncedChannels.length === 0 && skipped.length > 0) {
-        setSyncMessage(
-          `Nothing to connect: ZernFlow does not support ${skipped.join(", ")}`
-        );
-      } else if (nothingChanged) {
-        setSyncMessage("All channels up to date");
-      } else {
-        const parts = [];
-        if (created > 0) parts.push(`${created} added`);
-        if (updated > 0) parts.push(`${updated} updated`);
-        if (deactivated > 0) parts.push(`${deactivated} deactivated`);
-        if (conversationsImported > 0) parts.push(`${conversationsImported} conversations imported`);
-        setSyncMessage(parts.join(", "));
+        keyStatuses = [],
+        keyErrors = [],
+      } = data.synced as {
+        created: number;
+        updated: number;
+        deactivated: number;
+        conversationsImported?: number;
+        failed?: SyncIssue[];
+        skipped?: SyncIssue[];
+        keyStatuses?: KeySyncStatus[];
+        keyErrors?: KeySyncStatus[];
+      };
+      const keySummary = keyStatuses
+        .map((k) => `${k.label || "Zernio key"}: ${k.status} (${k.accountCount} accounts)`)
+        .join("; ");
+      const keyIssueSummary = keyErrors
+        .map((k) => `${k.label || "Zernio key"}: ${k.error}`)
+        .join("; ");
+      const skippedSummary = skipped.map(formatSyncIssue).join("; ");
+      const failedSummary = failed.map(formatSyncIssue).join("; ");
+
+      const parts: string[] = [];
+      if (created > 0) parts.push(`${created} added`);
+      if (updated > 0) parts.push(`${updated} updated`);
+      if (deactivated > 0) parts.push(`${deactivated} deactivated`);
+      if (conversationsImported > 0) parts.push(`${conversationsImported} conversations imported`);
+      if (parts.length === 0 && skipped.length === 0 && failed.length === 0) {
+        parts.push("All channels up to date");
       }
-      setTimeout(() => setSyncMessage(null), failed.length > 0 ? 10000 : 4000);
-    } catch {
-      setSyncMessage("Failed to sync. Check your connection.");
+
+      const messages: string[] = parts.length > 0 ? [parts.join(", ")] : [];
+      if (keySummary) messages.push(keySummary);
+      if (keyIssueSummary) messages.push(`Key issues — ${keyIssueSummary}`);
+      if (skippedSummary) messages.push(`Skipped: ${skippedSummary}`);
+      if (failedSummary) messages.push(`Could not save: ${failedSummary}`);
+      setSyncMessage(messages.join(" | ") || "Sync complete");
+      setTimeout(
+        () => setSyncMessage(null),
+        failed.length > 0 || skipped.length > 0 || keyErrors.length > 0 ? 15000 : 5000
+      );
+    } catch (e: any) {
+      setSyncMessage(e?.message || "Failed to sync. Check your connection.");
     } finally {
       setSyncing(false);
     }
@@ -185,7 +244,7 @@ export function ChannelsView({
 
     try {
       const res = await fetch(`/api/v1/channels/${id}`, { method: "DELETE" });
-      const data = await res.json();
+      const data = await readJson(res);
 
       if (!res.ok || data.error) {
         setSyncMessage(data.error || "Failed to delete channel");
@@ -240,7 +299,7 @@ export function ChannelsView({
               </button>
               {showPlatformPicker && (
                 <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-border bg-card p-2 shadow-lg">
-                  {PLATFORMS.map((p) => (
+                  {CONNECTABLE_PLATFORMS.map((p) => (
                     <button
                       key={p}
                       onClick={() => handleConnect(p)}
@@ -252,7 +311,14 @@ export function ChannelsView({
                       ) : (
                         <PlatformIcon platform={p} className="h-4 w-4" size={16} />
                       )}
-                      {PLATFORM_LABELS[p]}
+                      <span className="flex-1 text-left">
+                        {PLATFORM_LABELS[p]}
+                        {isPublishingOnlyPlatform(p) && (
+                          <span className="block text-[10px] text-muted-foreground">
+                            Publishing only
+                          </span>
+                        )}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -335,6 +401,14 @@ export function ChannelsView({
                         <p className="mt-0.5 text-[10px] text-muted-foreground">
                           {label}
                         </p>
+                        <p className="mt-0.5 text-[10px] text-muted-foreground/70">
+                          Key: {channel.zernio_key_label || "—"}
+                        </p>
+                        {!supportsDmAutomation(channel.platform) && (
+                          <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                            Publishing only, no DM automation
+                          </span>
+                        )}
                       </div>
                     </div>
 

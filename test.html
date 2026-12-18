@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test POST Request</title>
+</head>
+<body>
+    <h1>Test Zernio Keys POST</h1>
+    <form id="testForm" method="POST" action="http://127.0.0.1:3000/api/v1/settings/zernio-keys">
+        <input type="hidden" name="apiKey" value="test-key-gamma">
+        <input type="hidden" name="label" value="gamma">
+        <button type="submit">Send POST</button>
+    </form>
+    <div id="response"></div>
+    <script>
+        document.getElementById('testForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const response = await fetch('http://127.0.0.1:3000/api/v1/settings/zernio-keys', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(Object.fromEntries(formData))
+            });
+            const result = await response.json();
+            document.getElementById('response').innerHTML = `Status: ${response.status}<br>Response: ${JSON.stringify(result)}`;
+        });
+    </script>
+</body>
+</html>

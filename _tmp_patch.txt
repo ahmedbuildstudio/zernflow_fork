@@ -1,0 +1,16 @@
+﻿  async function removeZernioKey(id: string) {
+    setZErr(null); setZMsg(null);
+    try {
+      const res = await fetch(`/api/v1/settings/zernio-keys?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      const d = await readJson(res);
+      if (!res.ok) throw new Error(d?.error || "Failed to remove key");
+      setZKeys((p) => p.filter((k) => k.id !== id));
+      if (typeof d?.remainingKeys === "number" && d.remainingKeys === 0) {
+        setZKeyStatuses([]);
+        setZSyncIssues({ skipped: [], failed: [] });
+        setZMsg(d.deactivated ? "Key removed. No keys left, so connected channels were deactivated." : "Key removed. No keys left.");
+      } else {
+        setZMsg("Key removed.");
+      }
+    } catch (e: any) { setZErr(e?.message || "Failed to remove key"); }
+  }

@@ -1,7 +1,8 @@
-import type { MetadataRoute } from "next";
+﻿import type { MetadataRoute } from "next";
+import { getPublicSiteUrl } from "@/lib/public-url";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = "https://zernflow.com";
+  const baseUrl = getPublicSiteUrl();
 
   return [
     {

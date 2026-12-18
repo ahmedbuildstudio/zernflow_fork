@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { normalizeChannelLabels } from "@/lib/channel-view";
+
+export const dynamic = "force-dynamic";
 
 async function getWorkspace(supabase: Awaited<ReturnType<typeof createClient>>) {
   const {
@@ -19,19 +22,23 @@ async function getWorkspace(supabase: Awaited<ReturnType<typeof createClient>>) 
 }
 
 export async function GET() {
-  const supabase = await createClient();
-  const workspace = await getWorkspace(supabase);
-  if (!workspace)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const supabase = await createClient();
+    const workspace = await getWorkspace(supabase);
+    if (!workspace)
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { data: channels, error } = await supabase
-    .from("channels")
-    .select("*")
-    .eq("workspace_id", workspace.id)
-    .order("created_at", { ascending: false });
+    const { data, error } = await (supabase as any)
+      .from("channels")
+      .select("*, workspace_zernio_keys(label)")
+      .eq("workspace_id", workspace.id)
+      .order("created_at", { ascending: false });
 
-  if (error)
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error)
+      return NextResponse.json({ error: error.message || "Failed to load channels" }, { status: 500 });
 
-  return NextResponse.json(channels);
+    return NextResponse.json(normalizeChannelLabels(data), { status: 200 });
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || "Failed to load channels" }, { status: 500 });
+  }
 }

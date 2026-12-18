@@ -8,6 +8,7 @@ import { upsertContactForSender } from "@/lib/inbox-sync";
 import { processComment } from "@/lib/comment-processor";
 import type { Database } from "@/lib/types/database";
 import { messagePreview } from "@/lib/message-preview";
+import { supportsDmAutomation } from "@/lib/platforms";
 
 // ── Zernio API webhook payload ───────────────────────────────────────────────
 
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
   try {
     return await handleWebhook(request);
   } catch (err) {
-    console.error("Webhook handler error:", err);
+    console.error("Webhook handler error:", (err instanceof Error ? (err as Error).message : String(err)));
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Internal server error" },
       { status: 500 }
@@ -106,7 +107,7 @@ async function claimWebhookEvent(
   if (!error) return true;
   if (error.code === "23505") return false;
   // Table missing / transient DB error: fail open so deliveries keep working.
-  console.error("webhook_events claim failed:", error);
+  console.error("webhook_events claim failed:", (error instanceof Error ? (error as Error).message : String(error)));
   return true;
 }
 
@@ -152,8 +153,8 @@ async function handleWebhook(request: NextRequest) {
     .eq("is_active", true)
     .single();
 
-  if (!channel) {
-    return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+  if (!channel || !supportsDmAutomation(channel.platform)) {
+    return NextResponse.json({ ok: true, skipped: true, reason: "channel_not_dm_capable" });
   }
 
   // Prevent loops: if the sender is another connected account in this
@@ -191,7 +192,7 @@ async function handleWebhook(request: NextRequest) {
     try {
       await processMessageEvent(supabase, payload, channel);
     } catch (err) {
-      console.error("Webhook message processing error:", err);
+      console.error("Webhook message processing error:", (err instanceof Error ? (err as Error).message : String(err)));
     }
   });
 
@@ -204,6 +205,12 @@ async function processMessageEvent(
   channel: Database["public"]["Tables"]["channels"]["Row"],
 ) {
   const { message: msg, conversation: conv, account, metadata } = payload;
+
+  // This handler only ever stores DM conversations. Keep the narrowing local
+  // so the typed insert cannot accept a publishing-only channel even if a
+  // future caller forgets to gate before scheduling this work.
+  const platform = channel.platform;
+  if (!supportsDmAutomation(platform)) return;
 
   // ── Upsert contact ───────────────────────────────────────────────────────
 
@@ -238,7 +245,7 @@ async function processMessageEvent(
         workspace_id: channel.workspace_id,
         channel_id: channel.id,
         contact_id: contactId,
-        platform: channel.platform,
+        platform,
         late_conversation_id: conv.id,
         status: "open",
         last_message_at: new Date().toISOString(),
@@ -310,7 +317,7 @@ async function processMessageEvent(
             lateAccountId: account.id,
           });
         } catch (err) {
-          console.error("Flow execution error:", err);
+          console.error("Flow execution error:", (err instanceof Error ? (err as Error).message : String(err)));
         }
       }
     }
@@ -334,8 +341,8 @@ async function handleCommentWebhook(
     .eq("is_active", true)
     .single();
 
-  if (!channel) {
-    return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+  if (!channel || !supportsDmAutomation(channel.platform)) {
+    return NextResponse.json({ ok: true, skipped: true, reason: "channel_not_dm_capable" });
   }
 
   // Prevent loops: our own comments (e.g. the configured public reply) also
@@ -375,7 +382,7 @@ async function handleCommentWebhook(
         },
       });
     } catch (err) {
-      console.error("Webhook comment processing error:", err);
+      console.error("Webhook comment processing error:", (err instanceof Error ? (err as Error).message : String(err)));
     }
   });
 

@@ -1,4 +1,6 @@
 import { getWorkspace } from "@/lib/workspace";
+import { normalizeChannelLabels } from "@/lib/channel-view";
+import { supportsDmAutomation } from "@/lib/platforms";
 import { GrowthView } from "./growth-view";
 
 export default async function GrowthPage() {
@@ -20,7 +22,7 @@ export default async function GrowthPage() {
   ] = await Promise.all([
     supabase
       .from("channels")
-      .select("*")
+      .select("*, workspace_zernio_keys(label)")
       .eq("workspace_id", workspace.id)
       .eq("is_active", true)
       .order("created_at", { ascending: false }),
@@ -64,7 +66,9 @@ export default async function GrowthPage() {
   return (
     <GrowthView
       workspaceId={workspace.id}
-      channels={channels ?? []}
+      channels={normalizeChannelLabels(channels).filter((c) =>
+        supportsDmAutomation(c.platform)
+      )}
       triggers={allTriggers ?? []}
       flows={flows ?? []}
       stats={{

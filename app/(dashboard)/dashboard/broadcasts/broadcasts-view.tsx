@@ -114,7 +114,7 @@ export function BroadcastsView({
         setSelectedId(data.id);
       }
     } catch (err) {
-      console.error("Failed to create broadcast:", err);
+      console.error("Failed to create broadcast:", (err instanceof Error ? (err as Error).message : String(err)));
     } finally {
       setCreating(false);
     }

@@ -1,4 +1,5 @@
 import { getWorkspace } from "@/lib/workspace";
+import { supportsDmAutomation } from "@/lib/platforms";
 import { InboxView } from "./inbox-view";
 
 export default async function InboxPage() {
@@ -11,9 +12,13 @@ export default async function InboxPage() {
     .order("last_message_at", { ascending: false, nullsFirst: false })
     .limit(50);
 
+  const dmConversations = (conversations ?? []).filter((c) =>
+    supportsDmAutomation(c.platform)
+  );
+
   return (
     <InboxView
-      conversations={conversations ?? []}
+      conversations={dmConversations}
       workspaceId={workspace.id}
     />
   );

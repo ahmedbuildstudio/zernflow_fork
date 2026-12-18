@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/server";
+import { supportsDmAutomation } from "@/lib/platforms";
 import { createZernioClient } from "@/lib/zernio-client";
 import type { SequenceStep } from "@/lib/types/database";
 
@@ -18,7 +19,7 @@ export async function processSequenceSteps() {
     .limit(50);
 
   if (error || !enrollments) {
-    console.error("Failed to fetch sequence enrollments:", error);
+    console.error("Failed to fetch sequence enrollments:", (error instanceof Error ? (error as Error).message : String(error)));
     return { processed: 0, failed: 0 };
   }
 
@@ -141,29 +142,32 @@ async function sendSequenceMessage(
   channelId: string,
   text: string
 ) {
-  // Get workspace API key
-  const { data: workspace } = await supabase
-    .from("workspaces")
-    .select("late_api_key_encrypted")
-    .eq("id", workspaceId)
-    .single();
-
-  if (!workspace?.late_api_key_encrypted) {
-    console.error("No Zernio API key for workspace:", workspaceId);
-    return;
+    // Resolve Zernio client for this channel (supports multiple keys)
+  const { getZernioClientForChannel } = await import("@/lib/zernio-keys");
+  const zctx = await getZernioClientForChannel(workspaceId, channelId);
+  let zernio = zctx?.zernio || null;
+  if (!zernio) {
+    const { data: workspace } = await supabase
+      .from("workspaces")
+      .select("late_api_key_encrypted")
+      .eq("id", workspaceId)
+      .single();
+    if (!workspace?.late_api_key_encrypted) {
+      console.error("No Zernio API key for workspace:", workspaceId);
+      return;
+    }
+    zernio = createZernioClient(workspace.late_api_key_encrypted);
   }
-
-  const zernio = createZernioClient(workspace.late_api_key_encrypted);
 
   // Get channel's late_account_id
   const { data: channel } = await supabase
     .from("channels")
-    .select("late_account_id")
+    .select("late_account_id, platform")
     .eq("id", channelId)
     .single();
 
-  if (!channel?.late_account_id) {
-    console.error("No late_account_id for channel:", channelId);
+  if (!channel?.late_account_id || !supportsDmAutomation(channel.platform)) {
+    console.error("No DM-capable channel found for channel:", channelId);
     return;
   }
 
@@ -200,7 +204,7 @@ async function sendSequenceMessage(
       platform_message_id: response.data?.data?.messageId || null,
     });
   } catch (err) {
-    console.error("Failed to send sequence message:", err);
+    console.error("Failed to send sequence message:", (err instanceof Error ? (err as Error).message : String(err)));
 
     // Store failed message
     await supabase.from("messages").insert({

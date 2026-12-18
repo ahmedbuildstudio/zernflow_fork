@@ -10,6 +10,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Zernio } from "./zernio-client";
 import { messagePreview } from "@/lib/message-preview";
+import { supportsDmAutomation } from "@/lib/platforms";
 
 /** Cap per channel: 4 pages x 50 conversations. */
 const MAX_PAGES_PER_CHANNEL = 4;
@@ -130,13 +131,12 @@ export async function backfillInboxConversations({
   let imported = 0;
 
   for (const channel of channels) {
+    if (!supportsDmAutomation(channel.platform)) continue;
     try {
       imported += await backfillChannel({ supabase, zernio, workspaceId, channel });
     } catch (err) {
       console.error(
-        `[inbox-sync] backfill failed for channel ${channel.id} (${channel.platform}):`,
-        err
-      );
+        `[inbox-sync] backfill failed for channel ${channel.id} (${channel.platform}):`, (err instanceof Error ? (err as Error).message : String(err)));
     }
   }
 
@@ -253,7 +253,7 @@ async function importConversation({
     .select("id");
 
   if (error) {
-    console.error(`[inbox-sync] failed to upsert conversation ${conv.id}:`, error);
+    console.error(`[inbox-sync] failed to upsert conversation ${conv.id}:`, (error instanceof Error ? (error as Error).message : String(error)));
     return false;
   }
 

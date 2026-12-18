@@ -11,7 +11,7 @@
  *
  * Usage:
  *   node scripts/smoke-test.mjs [base-url]
- *   node scripts/smoke-test.mjs https://zernflow.vercel.app
+ *   node scripts/smoke-test.mjs https://your-app.example.com
  *   node scripts/smoke-test.mjs http://localhost:3000
  */
 
@@ -24,25 +24,40 @@ import { fileURLToPath } from "url";
 // Load .env manually (no dotenv dependency)
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const envPath = resolve(__dirname, "../.env");
-for (const line of readFileSync(envPath, "utf8").split("\n")) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith("#")) continue;
-  const eq = trimmed.indexOf("=");
-  if (eq === -1) continue;
-  const key = trimmed.slice(0, eq);
-  const val = trimmed.slice(eq + 1);
-  if (!process.env[key]) process.env[key] = val;
+try {
+  for (const line of readFileSync(envPath, "utf8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq);
+    const val = trimmed.slice(eq + 1);
+    if (!process.env[key]) process.env[key] = val;
+  }
+} catch {
+  // .env is optional when env vars are provided directly.
 }
 
-const BASE_URL = process.argv[2] || "https://zernflow.vercel.app";
-const WORKSPACE_ID = "1ed7f49a-79d9-42e5-a79d-0ea9e3b957b1";
+const BASE_URL = (process.argv[2] || process.env.SMOKE_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+const WORKSPACE_ID = process.env.SMOKE_WORKSPACE_ID || "";
 
-// Use the telegram channel (simplest for testing)
 const CHANNEL = {
-  id: "0231f9d7-e6d2-45e4-931b-48543d492c9d",
-  platform: "telegram",
-  late_account_id: "69709fcdc955c6705a96ed84",
+  id: process.env.SMOKE_CHANNEL_ID || "",
+  platform: process.env.SMOKE_CHANNEL_PLATFORM || "telegram",
+  late_account_id: process.env.SMOKE_CHANNEL_LATE_ACCOUNT_ID || "",
 };
+
+const required = [];
+if (!BASE_URL) required.push("base URL arg, SMOKE_BASE_URL, or NEXT_PUBLIC_APP_URL");
+if (!WORKSPACE_ID) required.push("SMOKE_WORKSPACE_ID");
+if (!CHANNEL.id) required.push("SMOKE_CHANNEL_ID");
+if (!CHANNEL.late_account_id) required.push("SMOKE_CHANNEL_LATE_ACCOUNT_ID");
+if (!process.env.NEXT_PUBLIC_SUPABASE_URL) required.push("NEXT_PUBLIC_SUPABASE_URL");
+if (!process.env.SUPABASE_SERVICE_ROLE_KEY) required.push("SUPABASE_SERVICE_ROLE_KEY");
+if (required.length) {
+  console.error(`Missing required smoke-test config: ${required.join(", ")}`);
+  process.exit(1);
+}
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
