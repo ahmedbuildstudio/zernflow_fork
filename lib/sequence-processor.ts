@@ -1,6 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { supportsDmAutomation } from "@/lib/platforms";
-import { createZernioClient } from "@/lib/zernio-client";
 import type { SequenceStep } from "@/lib/types/database";
 
 /**
@@ -145,19 +144,8 @@ async function sendSequenceMessage(
     // Resolve Zernio client for this channel (supports multiple keys)
   const { getZernioClientForChannel } = await import("@/lib/zernio-keys");
   const zctx = await getZernioClientForChannel(workspaceId, channelId);
-  let zernio = zctx?.zernio || null;
-  if (!zernio) {
-    const { data: workspace } = await supabase
-      .from("workspaces")
-      .select("late_api_key_encrypted")
-      .eq("id", workspaceId)
-      .single();
-    if (!workspace?.late_api_key_encrypted) {
-      console.error("No Zernio API key for workspace:", workspaceId);
-      return;
-    }
-    zernio = createZernioClient(workspace.late_api_key_encrypted);
-  }
+  const zernio = zctx?.zernio;
+  if (!zernio) throw new Error(`No Zernio API key for channel ${channelId}`);
 
   // Get channel's late_account_id
   const { data: channel } = await supabase
@@ -167,8 +155,7 @@ async function sendSequenceMessage(
     .single();
 
   if (!channel?.late_account_id || !supportsDmAutomation(channel.platform)) {
-    console.error("No DM-capable channel found for channel:", channelId);
-    return;
+    throw new Error(`No DM-capable channel found for channel ${channelId}`);
   }
 
   // Get conversation for this contact + channel
@@ -180,13 +167,7 @@ async function sendSequenceMessage(
     .single();
 
   if (!conversation?.late_conversation_id) {
-    console.error(
-      "No conversation found for contact:",
-      contactId,
-      "channel:",
-      channelId
-    );
-    return;
+    throw new Error(`No conversation found for contact ${contactId} on channel ${channelId}`);
   }
 
   try {
@@ -196,13 +177,14 @@ async function sendSequenceMessage(
     });
 
     // Store outbound message
-    await supabase.from("messages").insert({
+    const { error: storeError } = await supabase.from("messages").insert({
       conversation_id: conversation.id,
       direction: "outbound",
       text,
       status: "sent",
       platform_message_id: response.data?.data?.messageId || null,
     });
+    if (storeError) throw new Error(`Unable to store sequence message: ${storeError.message}`);
   } catch (err) {
     console.error("Failed to send sequence message:", (err instanceof Error ? (err as Error).message : String(err)));
 
@@ -213,5 +195,6 @@ async function sendSequenceMessage(
       text,
       status: "failed",
     });
+    throw err;
   }
 }
