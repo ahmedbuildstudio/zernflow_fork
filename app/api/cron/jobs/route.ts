@@ -374,7 +374,13 @@ async function processJob(
         lateConversationId?: string | null;
         lateAccountId?: string | null;
         variables?: Record<string, string> | null;
+        dryRun?: boolean;
       };
+
+      if (payload.dryRun === true) {
+        console.info(`[cron] dry-run resume_flow job=${job.id} completed without execution`);
+        return;
+      }
 
       // Check if session is still active
       const { data: session, error: sessionError } = await supabase
