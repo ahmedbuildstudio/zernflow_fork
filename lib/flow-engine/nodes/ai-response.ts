@@ -134,6 +134,13 @@ export async function executeAiResponse(
       });
     }
   }
+  // Webhook inbound messages are not always mirrored into the local messages
+  // table before a delayed flow resumes. Keep the actual triggering DM in the
+  // model input so it answers the prospect instead of asking for context.
+  const inboundText = context.incomingMessage.text?.trim() || context.variables?.message?.trim();
+  if (inboundText && aiMessages[aiMessages.length - 1]?.content !== inboundText) {
+    aiMessages.push({ role: "user", content: inboundText });
+  }
 
   try {
     if (context.dryRun) {
