@@ -177,6 +177,7 @@ async function handleWebhook(request: NextRequest) {
       .from("channels")
       .select("id")
       .eq("workspace_id", channel.workspace_id)
+      .eq("platform", channel.platform)
       .eq("username", msg.sender.username)
       .eq("is_active", true)
       .maybeSingle();

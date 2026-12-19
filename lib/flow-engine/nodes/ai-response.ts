@@ -1,7 +1,6 @@
 ﻿import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/types/database";
 import type { FlowExecutionContext, AiResponseNodeData } from "../types";
-import { createZernioClient } from "@/lib/zernio-client";
 import { supportsDmAutomation } from "@/lib/platforms";
 import { generateText, createGateway } from "ai";
 import { getDecryptedAiProvider, normalizeBaseUrl } from "@/lib/ai-provider";
@@ -33,6 +32,7 @@ async function generateWithOpenAICompatible(opts: {
   const url = normalizeBaseUrl(opts.baseUrl) + "/chat/completions";
   const res = await fetch(url, {
     method: "POST",
+    signal: AbortSignal.timeout(20000),
     headers: {
       "Authorization": `Bearer ${opts.apiKey}`,
       "Content-Type": "application/json",
@@ -49,8 +49,7 @@ async function generateWithOpenAICompatible(opts: {
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`AI provider error (${res.status}): ${text.slice(0, 300) || res.statusText}`);
+    throw new Error(`AI provider returned HTTP ${res.status}`);
   }
 
   const data = await res.json();
@@ -71,18 +70,11 @@ export async function executeAiResponse(
 ) {
   // Resolve Zernio client for this channel (multi-key aware)
   const zernioCtx = await getZernioClientForChannel(context.workspaceId, context.channelId);
-  const legacyWorkspace = !zernioCtx ? (await supabase
-    .from("workspaces")
-    .select("late_api_key_encrypted")
-    .eq("id", context.workspaceId)
-    .single()).data : null;
-
-  if (!zernioCtx && !legacyWorkspace?.late_api_key_encrypted) {
-    console.error("No Zernio API key for workspace:", context.workspaceId);
+  if (!zernioCtx) {
+    console.error(`[flow] AI response stopped: channel key unavailable flow=${context.flowId} channel=${context.channelId}`);
     return cancelRun(supabase, sessionId);
   }
-
-  const zernio = zernioCtx?.zernio || createZernioClient(legacyWorkspace!.late_api_key_encrypted!);
+  const zernio = zernioCtx.zernio;
 
   // Resolve late_account_id from channel if not in context
   let lateAccountId = context.lateAccountId;
@@ -159,15 +151,28 @@ export async function executeAiResponse(
 
     if (provider?.hasCustomProvider && provider.baseUrl && provider.apiKey) {
       // Custom OpenAI-compatible provider
-      text = await generateWithOpenAICompatible({
-        baseUrl: provider.baseUrl,
-        apiKey: provider.apiKey,
-        model: resolvedModel || "auto",
-        systemPrompt: data.systemPrompt || "You are a helpful customer support agent.",
-        messages: aiMessages,
-        temperature: data.temperature ?? 0.7,
-        maxTokens: data.maxTokens ?? 500,
-      });
+      let lastError: unknown;
+      let generated: string | undefined;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          generated = await generateWithOpenAICompatible({
+            baseUrl: provider.baseUrl,
+            apiKey: provider.apiKey,
+            model: resolvedModel || "auto",
+            systemPrompt: data.systemPrompt || "You are a helpful customer support agent.",
+            messages: aiMessages,
+            temperature: data.temperature ?? 0.7,
+            maxTokens: data.maxTokens ?? 500,
+          });
+          break;
+        } catch (error) {
+          lastError = error;
+          if (attempt === 2 || (error instanceof Error && /HTTP 4\d\d/.test(error.message))) break;
+          console.warn(`[flow] AI provider attempt ${attempt} failed flow=${context.flowId}; retrying once`);
+        }
+      }
+      if (!generated) throw lastError ?? new Error("AI provider returned no reply");
+      text = generated;
     } else {
       // Legacy behavior: Vercel AI Gateway / env
       const model = resolvedModel && resolvedModel !== "auto" ? resolvedModel : (data.model || "openai/gpt-4o-mini");
